@@ -112,8 +112,13 @@ cd /tmp/hotline/hotline-tauri
 # 4.0 support in v0.9.114. The dependency resolution was pulling an older
 # version (v0.9.112), causing a panic. We use --precise to force the exact
 # minimum version known to be compatible, bypassing any Cargo.lock pin.
+#
+# NOTE: The Cargo manifest lives in `src-tauri/Cargo.toml`, not directly in
+# `hotline-tauri`. A bare `cargo update` run from here fails with
+# "could not find Cargo.toml", so we point cargo at the correct manifest
+# explicitly with --manifest-path.
 # -----------------------------------------------------------------------------
-cargo update --precise 0.9.114 -p openssl-sys
+cargo update --manifest-path src-tauri/Cargo.toml --precise 0.9.114 -p openssl-sys
 
 # Install Node.js dependencies.
 # AUDIT FIX: npm install hits the public registry; give it retries.
