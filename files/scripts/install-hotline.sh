@@ -16,14 +16,18 @@ export NODE_OPTIONS=--max-old-space-size=2048
 export RUSTFLAGS="-C debuginfo=0 -C link-arg=-Wl,--no-keep-memory"
 # -------------------------------------------------------------------------
 
-# --- OpenSSL build configuration -----------------------------------------
-export OPENSSL_NO_VENDOR=1
-# -------------------------------------------------------------------------
-
 echo "--- Building Hotline Navigator ---"
 
 # -----------------------------------------------------------------------------
-# Install Tauri system dependencies (Fedora / Universal Blue)
+# Install only the system dependencies that the Tauri build actually needs.
+#
+# The Hotline-Navigator project deliberately uses vendored OpenSSL
+# (`openssl = { features = ["vendored"] }` in Cargo.toml) to support its
+# legacy TLS 1.0 compatibility mode. We therefore do NOT set
+# OPENSSL_NO_VENDOR. Instead we install the Perl modules that the OpenSSL
+# build script requires when it compiles the bundled OpenSSL from source.
+#
+# The remaining GTK/WebKit packages are standard Tauri v2 prerequisites.
 # -----------------------------------------------------------------------------
 echo "  Installing Tauri system dependencies..."
 
@@ -34,7 +38,6 @@ dnf install -y --setopt=install_weak_deps=False \
     libsoup3-devel \
     glib2-devel \
     pkgconf-pkg-config \
-    openssl-devel \
     perl-Time-Piece \
     perl-File-Copy \
     perl-File-Compare \
@@ -87,27 +90,36 @@ fi
 # Build the Tauri application
 cd /tmp/hotline/hotline-tauri
 
+MANIFEST="src-tauri/Cargo.toml"
+
 # -----------------------------------------------------------------------------
-# Resolve critical dependency incompatibilities before building.
+# Dependency compatibility update.
 #
-# 1. OpenSSL 4.0: Pin openssl-sys and openssl to versions with OpenSSL 4
-#    support.
-# 2. curl-sys: The libcurl FFI bindings also check the system OpenSSL
-#    version and must be updated for the same reason.
-# 3. ashpd/zbus conflict: Update ashpd to a version compatible with the
-#    newer zbus library pulled in by other dependencies. Update zbus itself
-#    to keep the D-Bus stack consistent.
+# The only locked dependency that must be updated for this build is ashpd.
+# The project pins ashpd 0.8.1, which does not compile against the newer zbus
+# trait bounds pulled in by other crates. Updating ashpd (and zbus, for
+# consistency) resolves the E0277 error without touching the vendored OpenSSL
+# configuration.
+#
+# The update is conditional so the script stays correct if the upstream
+# project later changes its dependency set.
 # -----------------------------------------------------------------------------
-echo "  Pinning openssl-sys to 0.9.114 and openssl to 0.10.78..."
-cargo update --manifest-path src-tauri/Cargo.toml --precise 0.9.114 -p openssl-sys
-cargo update --manifest-path src-tauri/Cargo.toml --precise 0.10.78 -p openssl
+has_crate() {
+    cargo pkgid --manifest-path "$MANIFEST" -p "$1" >/dev/null 2>&1
+}
 
-echo "  Updating curl-sys for OpenSSL 4.0 compatibility..."
-cargo update --manifest-path src-tauri/Cargo.toml -p curl-sys
+update_crate() {
+    local crate="$1"
+    if has_crate "$crate"; then
+        echo "  Updating ${crate}..."
+        cargo update --manifest-path "$MANIFEST" -p "$crate"
+    else
+        echo "  Skipping ${crate} (not present in dependency graph)"
+    fi
+}
 
-echo "  Updating ashpd and zbus to resolve version incompatibility..."
-cargo update --manifest-path src-tauri/Cargo.toml -p ashpd
-cargo update --manifest-path src-tauri/Cargo.toml -p zbus
+update_crate ashpd
+update_crate zbus
 
 # Install Node.js dependencies.
 npm install --no-audit --no-fund --fetch-retries=5 --fetch-retry-max-delay=30000
