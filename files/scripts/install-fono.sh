@@ -56,7 +56,7 @@ fi
 
 # Install to /usr/local/bin. Use 'install' rather than 'cp' so the mode
 # is set atomically and the result is owned by root.
-install -m 0755 /tmp/fono-install/fono /usr/local/bin/fono
+install -Dm755 /tmp/fono-install/fono /usr/local/bin/fono
 rm -rf /tmp/fono-install
 
 echo "--- Fono installed to /usr/local/bin/fono ---"
