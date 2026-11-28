@@ -8,6 +8,10 @@ set -euo pipefail
 # Building PyGObject (and its pycairo dependency) requires the C development
 # headers and meson/ninja. These are not present in the base image, so we
 # install them first.
+#
+# pipx's default install location is ~/.local/bin. The recipe's copy module
+# expects the 'beet' shim at /usr/local/bin/beet, so we use --global together
+# with PIPX_GLOBAL_BIN_DIR to place it there.
 # -----------------------------------------------------------------------------
 
 echo "--- Installing Beets via pipx ---"
@@ -33,9 +37,14 @@ dnf install -y --setopt=install_weak_deps=False \
     openssl-devel \
     tk-devel
 
-# Install beets with the same extras as before.
-# pipx will now be able to build PyGObject from source.
-pipx install --force \
+# The builders stage starts from a bare base image that may not have
+# /usr/local/bin. Create it before pipx writes the shim.
+mkdir -p /usr/local/bin
+
+# Place the 'beet' shim in /usr/local/bin so the recipe's copy module finds it.
+export PIPX_GLOBAL_BIN_DIR=/usr/local/bin
+
+pipx install --global --force \
     'beets[chroma,fetchart,lastgenre,lyrics,replaygain,web]'
 
 echo "--- Beets installed ---"
