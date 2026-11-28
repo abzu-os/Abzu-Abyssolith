@@ -11,10 +11,12 @@ image-version: latest
 # compilers, build systems, and -devel headers. Its modules run here and are
 # discarded before the final image is assembled; only the finished artifacts
 # are copied into the final image (see the copy modules below).
+#
+# The base image for a stage is declared with `from:` (not `base:`).
 # -----------------------------------------------------------------------------
 stages:
   - name: builders
-    base: ghcr.io/ublue-os/base-main:latest
+    from: ghcr.io/ublue-os/base-main:latest
     modules:
       - type: script
         scripts:
