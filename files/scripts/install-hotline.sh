@@ -2,11 +2,6 @@
 set -euo pipefail
 
 # --- Memory constraints for the Rust/Tauri release build -----------------
-# The Hotline Tauri crate links OpenSSL, aws-lc, ring, libsodium, tokio,
-# reqwest, tauri and rustls into a single crate. LLVM's optimizer on that
-# crate exceeds the runner's container memory limit even at opt-level=1,
-# aborting with "rustc-LLVM ERROR: out of memory". The following pushes
-# memory usage to the absolute minimum.
 export CARGO_BUILD_JOBS=1
 export CARGO_PROFILE_RELEASE_LTO=false
 export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=256
@@ -22,9 +17,6 @@ export RUSTFLAGS="-C debuginfo=0 -C link-arg=-Wl,--no-keep-memory"
 # -------------------------------------------------------------------------
 
 # --- OpenSSL build configuration -----------------------------------------
-# Force openssl-sys to use the system OpenSSL (openssl-devel) instead of
-# attempting to build OpenSSL from source. The system package is installed
-# below alongside the other Tauri prerequisites.
 export OPENSSL_NO_VENDOR=1
 # -------------------------------------------------------------------------
 
@@ -32,14 +24,6 @@ echo "--- Building Hotline Navigator ---"
 
 # -----------------------------------------------------------------------------
 # Install Tauri system dependencies (Fedora / Universal Blue)
-#
-# gdk-3.0 is provided by gtk3-devel. The remaining packages are the
-# standard Tauri prerequisites for Fedora and are required by other
-# Rust crates in the dependency tree (webkit2gtk-sys, soup3-sys, etc.).
-#
-# The Perl modules are the build dependencies for OpenSSL's configure
-# script, included defensively in case a transitive dependency forces a
-# vendored build.
 # -----------------------------------------------------------------------------
 echo "  Installing Tauri system dependencies..."
 
@@ -61,7 +45,6 @@ dnf install -y --setopt=install_weak_deps=False \
     libxdo-devel \
     curl wget file
 
-# Ensure pkg-config can find the newly installed .pc files.
 export PKG_CONFIG_PATH="/usr/lib64/pkgconfig:/usr/share/pkgconfig:${PKG_CONFIG_PATH:-}"
 
 echo "  System dependencies installed."
@@ -85,7 +68,6 @@ echo "  Rust:  $(rustc  --version)"
 echo "  Cargo: $(cargo  --version)"
 
 # Clone the repository.
-# AUDIT FIX: retry the clone to survive transient GitHub failures.
 rm -rf /tmp/hotline
 CLONE_OK=false
 for attempt in 1 2 3 4; do
@@ -106,32 +88,28 @@ fi
 cd /tmp/hotline/hotline-tauri
 
 # -----------------------------------------------------------------------------
-# Ensure openssl-sys supports the system OpenSSL version.
+# Ensure both the openssl and openssl-sys crates support OpenSSL 4.0.
 #
-# Fedora 45 ships OpenSSL 4.0.3. The openssl-sys crate only gained OpenSSL
-# 4.0 support in v0.9.114. The dependency resolution was pulling an older
-# version (v0.9.112), causing a panic. We use --precise to force the exact
-# minimum version known to be compatible, bypassing any Cargo.lock pin.
+# Fedora 45 ships OpenSSL 4.0.3. OpenSSL 4.0 made several API changes,
+# including making ASN1_STRING opaque and returning const pointers, which
+# breaks older versions of the openssl crate. Support was added in:
+#   - openssl-sys v0.9.114 (already pinned below)
+#   - openssl v0.10.78
 #
-# NOTE: The Cargo manifest lives in `src-tauri/Cargo.toml`, not directly in
-# `hotline-tauri`. A bare `cargo update` run from here fails with
-# "could not find Cargo.toml", so we point cargo at the correct manifest
-# explicitly with --manifest-path.
+# We pin BOTH crates explicitly to ensure compatibility. The --manifest-path
+# is required because the Cargo.toml lives in src-tauri/.
 # -----------------------------------------------------------------------------
+echo "  Pinning openssl-sys to 0.9.114 and openssl to 0.10.78..."
 cargo update --manifest-path src-tauri/Cargo.toml --precise 0.9.114 -p openssl-sys
+cargo update --manifest-path src-tauri/Cargo.toml --precise 0.10.78 -p openssl
 
 # Install Node.js dependencies.
-# AUDIT FIX: npm install hits the public registry; give it retries.
 npm install --no-audit --no-fund --fetch-retries=5 --fetch-retry-max-delay=30000
 
 # Build the frontend and compile the Rust binary.
-# We deliberately use --no-bundle: the script only needs the raw binary,
-# not the .deb or .AppImage packages. Skipping bundling also avoids
-# failures from linuxdeploy, which needs FUSE.
 npx tauri build --target x86_64-unknown-linux-gnu --no-bundle
 
-# The `--target x86_64-unknown-linux-gnu` flag causes Cargo to place the
-# binary under target/x86_64-unknown-linux-gnu/release/, not target/release/.
+# Locate the resulting binary.
 BIN_SRC=""
 for candidate in \
     "src-tauri/target/x86_64-unknown-linux-gnu/release/hotline-tauri" \
