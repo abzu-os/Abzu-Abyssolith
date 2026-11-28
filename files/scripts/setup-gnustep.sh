@@ -15,14 +15,12 @@ export CC="${CC:-/usr/bin/clang-21}"
 export CXX="${CXX:-/usr/bin/clang++-21}"
 export LD="${LD:-/usr/bin/ld.lld}"
 
-# ------------------------------------------------------------------
 # Unify CPPFLAGS: include the runtime flag for ALL components.
-# ------------------------------------------------------------------
 export CPPFLAGS="-I/usr/local/include -fobjc-runtime=gnustep-2.2 ${CPPFLAGS:-}"
 export LDFLAGS="-L/usr/local/lib64 -L/usr/local/lib -fuse-ld=${LD} ${LDFLAGS:-}"
 export LD_LIBRARY_PATH="/usr/local/lib64:/usr/local/lib:/usr/local/System/Library/Libraries:${LD_LIBRARY_PATH:-}"
 
-# Tell clang-21 to use the GNUstep ABI (redundant with CPPFLAGS, but kept for clarity).
+# Tell clang-21 to use the GNUstep ABI.
 export OBJCFLAGS="-fobjc-runtime=gnustep-2.2 ${OBJCFLAGS:-}"
 export CFLAGS="-fobjc-runtime=gnustep-2.2 ${CFLAGS:-}"
 
@@ -158,16 +156,24 @@ set -u
 
 export LD_LIBRARY_PATH="/usr/local/lib64:/usr/local/lib:/usr/local/System/Library/Libraries:${LD_LIBRARY_PATH:-}"
 
-# --- 5. Build gnustep-base (now with matching flags) -------------------------
+# -----------------------------------------------------------------------------
+# 5. Build gnustep-base (with explicit runtime linking)
+#
+#    The key change is the addition of --with-objc-lib-flag=-lobjc2 and the
+#    inclusion of an explicit rpath in LDFLAGS. This ensures the configure
+#    test and the final binaries can resolve the libobjc2 symbols at link
+#    time and at run time.
+# -----------------------------------------------------------------------------
 echo "--- Building gnustep-base (libs-base) from source ---"
-export LIBS="-L/usr/local/lib64 -lobjc ${LIBS:-}"
-export LDFLAGS="-L/usr/local/lib64 ${LDFLAGS:-}"
+export LIBS="-L/usr/local/lib64 -lobjc2 ${LIBS:-}"
+export LDFLAGS="-L/usr/local/lib64 -Wl,-rpath,/usr/local/lib64 ${LDFLAGS:-}"
 export LD_LIBRARY_PATH="/usr/local/lib64:${LD_LIBRARY_PATH:-}"
 
 git clone https://github.com/gnustep/libs-base.git
 cd libs-base
 ./configure \
     --prefix=/usr/local \
+    --with-objc-lib-flag=-lobjc2 \
     CC="${CC}" CXX="${CXX}" \
     CPPFLAGS="${CPPFLAGS}" \
     OBJCFLAGS="${OBJCFLAGS}" \
