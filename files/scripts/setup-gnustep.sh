@@ -50,14 +50,29 @@ require_cmd() {
 }
 require_cmd clang clang++ cmake make pkg-config git python3
 
+# --- 1. Build libobjc2 -------------------------------------------------------
+echo "--- Building libobjc2 (Clang-compatible Objective-C runtime) ---"
+git clone --recurse-submodules https://github.com/gnustep/libobjc2.git
+cd libobjc2
+mkdir -p build && cd build
+cmake .. \
+    -DCMAKE_C_COMPILER="${CC}" \
+    -DCMAKE_CXX_COMPILER="${CXX}" \
+    -DCMAKE_ASM_COMPILER="${CC}" \
+    -DCMAKE_LINKER="${LD}" \
+    -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+    -DCMAKE_INSTALL_PREFIX=/usr/local \
+    -DCMAKE_OBJC_COMPILER_WORKS=TRUE   # skip the broken default test
+make -j"$(nproc)"
+make install
+ldconfig
+cd "${BUILD_ROOT}"
+
 # -----------------------------------------------------------------------------
-# 1. Custom Objective-C compile-and-link check (replaces the broken default).
+# 2. Custom Objective-C compile-and-link check (run AFTER libobjc2 is installed)
 #
-#    The default CMake test fails because it tries to link against the system
-#    GCC runtime, while we deliberately use the GNUstep runtime. This check
-#    instead compiles a minimal Objective-C file and links it against the
-#    libobjc2 runtime we are about to build. It directly answers the question:
-#    "Can Clang produce a runnable Objective-C binary with the GNUstep ABI?"
+#    This directly verifies that Clang can produce a runnable Objective-C
+#    binary with the GNUstep ABI and the libobjc2 we have just built.
 # -----------------------------------------------------------------------------
 echo "--- Checking Clang Objective-C compiler with GNUstep runtime ---"
 
@@ -79,6 +94,7 @@ EOF
 
 if ! "${CC}" -x objective-c \
         -fobjc-runtime=gnustep-2.2 \
+        -fuse-ld="${LD}" \
         "${OBJC_CHECK_DIR}/test.m" \
         -o "${OBJC_CHECK_DIR}/test" \
         -L/usr/local/lib64 -lobjc; then
@@ -92,24 +108,6 @@ echo "Objective-C compiler check passed."
 # Tell CMake's default test to stand aside; we have already verified the
 # compiler under the correct runtime conditions.
 CMAKE_OBJC_COMPILER_WORKS=TRUE
-
-# --- 2. Build libobjc2 -------------------------------------------------------
-echo "--- Building libobjc2 (Clang-compatible Objective-C runtime) ---"
-git clone --recurse-submodules https://github.com/gnustep/libobjc2.git
-cd libobjc2
-mkdir -p build && cd build
-cmake .. \
-    -DCMAKE_C_COMPILER="${CC}" \
-    -DCMAKE_CXX_COMPILER="${CXX}" \
-    -DCMAKE_ASM_COMPILER="${CC}" \
-    -DCMAKE_LINKER="${LD}" \
-    -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-    -DCMAKE_INSTALL_PREFIX=/usr/local \
-    -DCMAKE_OBJC_COMPILER_WORKS=TRUE   # <-- skip the broken default test
-make -j"$(nproc)"
-make install
-ldconfig
-cd "${BUILD_ROOT}"
 
 # --- 3. Build libdispatch ----------------------------------------------------
 echo "--- Building libdispatch (Grand Central Dispatch) ---"
