@@ -15,12 +15,14 @@ export CC="${CC:-/usr/bin/clang-21}"
 export CXX="${CXX:-/usr/bin/clang++-21}"
 export LD="${LD:-/usr/bin/ld.lld}"
 
-# libobjc2 installs into /usr/local.
-export CPPFLAGS="-I/usr/local/include ${CPPFLAGS:-}"
+# ------------------------------------------------------------------
+# Unify CPPFLAGS: include the runtime flag for ALL components.
+# ------------------------------------------------------------------
+export CPPFLAGS="-I/usr/local/include -fobjc-runtime=gnustep-2.2 ${CPPFLAGS:-}"
 export LDFLAGS="-L/usr/local/lib64 -L/usr/local/lib -fuse-ld=${LD} ${LDFLAGS:-}"
 export LD_LIBRARY_PATH="/usr/local/lib64:/usr/local/lib:/usr/local/System/Library/Libraries:${LD_LIBRARY_PATH:-}"
 
-# Tell clang-21 to use the GNUstep ABI.
+# Tell clang-21 to use the GNUstep ABI (redundant with CPPFLAGS, but kept for clarity).
 export OBJCFLAGS="-fobjc-runtime=gnustep-2.2 ${OBJCFLAGS:-}"
 export CFLAGS="-fobjc-runtime=gnustep-2.2 ${CFLAGS:-}"
 
@@ -62,7 +64,7 @@ cmake .. \
     -DCMAKE_LINKER="${LD}" \
     -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DCMAKE_INSTALL_PREFIX=/usr/local \
-    -DCMAKE_OBJC_COMPILER_WORKS=TRUE   # skip the broken default test
+    -DCMAKE_OBJC_COMPILER_WORKS=TRUE
 make -j"$(nproc)"
 make install
 ldconfig
@@ -70,9 +72,9 @@ cd "${BUILD_ROOT}"
 
 # -----------------------------------------------------------------------------
 # 2. Custom Objective-C compile-and-link check (run AFTER libobjc2 is installed)
-#
-#    This directly verifies that Clang can produce a runnable Objective-C
-#    binary with the GNUstep ABI and the libobjc2 we have just built.
+#    This confirms the compiler can produce a runnable binary with the GNUstep
+#    runtime. It is a quick sanity check, but gnustep-base's own test remains
+#    authoritative.
 # -----------------------------------------------------------------------------
 echo "--- Checking Clang Objective-C compiler with GNUstep runtime ---"
 
@@ -105,9 +107,6 @@ if ! "${CC}" -x objective-c \
 fi
 
 echo "Objective-C compiler check passed."
-# Tell CMake's default test to stand aside; we have already verified the
-# compiler under the correct runtime conditions.
-CMAKE_OBJC_COMPILER_WORKS=TRUE
 
 # --- 3. Build libdispatch ----------------------------------------------------
 echo "--- Building libdispatch (Grand Central Dispatch) ---"
@@ -125,7 +124,7 @@ make install
 ldconfig
 cd "${BUILD_ROOT}"
 
-# --- 4. Build gnustep-make ---------------------------------------------------
+# --- 4. Build gnustep-make (with unified CPPFLAGS) ---------------------------
 echo "--- Building gnustep-make (with Clang + libobjc2) ---"
 git clone https://github.com/gnustep/tools-make.git
 cd tools-make
@@ -159,7 +158,7 @@ set -u
 
 export LD_LIBRARY_PATH="/usr/local/lib64:/usr/local/lib:/usr/local/System/Library/Libraries:${LD_LIBRARY_PATH:-}"
 
-# --- 5. Build gnustep-base ---------------------------------------------------
+# --- 5. Build gnustep-base (now with matching flags) -------------------------
 echo "--- Building gnustep-base (libs-base) from source ---"
 export LIBS="-L/usr/local/lib64 -lobjc ${LIBS:-}"
 export LDFLAGS="-L/usr/local/lib64 ${LDFLAGS:-}"
@@ -170,7 +169,7 @@ cd libs-base
 ./configure \
     --prefix=/usr/local \
     CC="${CC}" CXX="${CXX}" \
-    CPPFLAGS="-I/usr/local/include -fobjc-runtime=gnustep-2.2 ${CPPFLAGS:-}" \
+    CPPFLAGS="${CPPFLAGS}" \
     OBJCFLAGS="${OBJCFLAGS}" \
     LDFLAGS="${LDFLAGS}" \
     LIBS="${LIBS}"
