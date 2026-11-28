@@ -2,10 +2,9 @@
 name: abzu
 description: An elegant, powerful operating system for desktops, workstations and homelabs that honours and preserves the ancient traditions.
 base-image: ghcr.io/ublue-os/base-main
-# Use the rolling "stable" tag so the build always follows the current stable
-# Fedora release. The "latest" tag is fixed to a specific major version and
-# will not advance automatically.
-image-version: stable
+# Use the "latest" tag to automatically track the newest stable Fedora release.
+# For ublue-os/base-main, this tag is updated when a new Fedora version is released.
+image-version: latest
 
 modules:
   # Enable RPM Fusion and Sniffnet before the dnf module for codecs and b43-firmware.
