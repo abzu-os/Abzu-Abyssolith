@@ -2,138 +2,168 @@
 name: abzu
 description: An elegant, powerful operating system for desktops, workstations and homelabs that honours and preserves the ancient traditions.
 base-image: ghcr.io/ublue-os/base-main
-# Use the "latest" tag to automatically track the newest stable Fedora release.
-# For ublue-os/base-main, this tag is updated when a new Fedora version is released.
 image-version: latest
 
+# -----------------------------------------------------------------------------
+# Builders stage
+#
+# This stage contains everything needed to compile software from source:
+# compilers, build systems, and -devel headers. Its modules run here and are
+# discarded before the final image is assembled; only the finished artifacts
+# are copied into the final image (see the copy modules below).
+# -----------------------------------------------------------------------------
+stages:
+  - name: builders
+    base: ghcr.io/ublue-os/base-main:latest
+    modules:
+      - type: script
+        scripts:
+          - enable-rpmfusion.sh
+          - enable-copr.sh
+          - enable-llvm21-copr.sh
+
+      - type: dnf
+        install:
+          packages:
+            # Core build toolchain
+            - git
+            - wget
+            - gcc
+            - gcc-c++
+            - gcc-objc
+            - clang
+            - llvm
+            - lld
+            - clang21
+            - clang21-devel
+            - llvm21
+            - lld21
+            - make
+            - cmake
+            - ninja-build
+            - meson
+            - pkgconf-pkg-config
+            - redhat-rpm-config
+            - curl
+            - jq
+            - sudo
+            - unzip
+            - zip
+            - p7zip
+            - xz
+            - file
+
+            # GNUstep build prerequisites
+            - libobjc2
+            - libobjc2-devel
+            - gnustep-make
+            - aspell-devel
+            - WINGs-devel
+
+            # X11 / graphics development headers
+            - libX11-devel
+            - libXext-devel
+            - libXpm-devel
+            - libXft-devel
+            - libXinerama-devel
+            - libXrandr-devel
+            - libXcursor-devel
+            - libXt-devel
+            - libXmu-devel
+            - libpng-devel
+            - libjpeg-turbo-devel
+            - libtiff-devel
+            - freetype-devel
+            - fontconfig-devel
+            - harfbuzz-devel
+            - fribidi-devel
+            - librsvg2-devel
+            - cairo-devel
+            - libart_lgpl-devel
+
+            # GNUstep / Gershwin dependencies
+            - libxml2-devel
+            - libxslt-devel
+            - openssl-devel
+            - gnutls-devel
+            - libffi-devel
+            - libicu-devel
+            - libcurl-devel
+            - zlib-devel
+            - avahi-devel
+            - libarchive-devel
+            - libdispatch-devel
+            - libnotify-devel
+            - dbus-devel
+            - alsa-lib-devel
+
+            # Tauri / Hotline build dependencies
+            - gtk3-devel
+            - webkit2gtk4.1-devel
+            - javascriptcoregtk4.1-devel
+            - libsoup3-devel
+            - glib2-devel
+            - libappindicator-gtk3-devel
+            - libxdo-devel
+            - perl-Time-Piece
+            - perl-File-Copy
+            - perl-File-Compare
+            - perl-IPC-Cmd
+            - perl-FindBin
+
+            # Beets / PyGObject build dependencies
+            - python3-devel
+            - python3-wheel
+            - python3-cairo-devel
+            - cairo-gobject-devel
+            - gobject-introspection-devel
+            - zlib-devel
+            - bzip2-devel
+            - readline-devel
+            - sqlite-devel
+            - tk-devel
+
+            # Helper-script dependencies
+            - fuse3-devel
+            - pipx
+            - rust
+            - cargo
+            - nodejs
+            - npm
+
+      - type: script
+        scripts:
+          - setup-gnustep.sh
+          - install-hotline.sh
+          - install-snow.sh
+          - install-beets.sh
+
+# -----------------------------------------------------------------------------
+# Final image
+# -----------------------------------------------------------------------------
 modules:
-  # Enable RPM Fusion and Sniffnet before the dnf module for codecs and b43-firmware.
   - type: script
     scripts:
       - enable-rpmfusion.sh
       - install-sniffnet.sh
-
-  # Enable COPR repositories dynamically so the chroot always matches the
-  # Fedora version of the build container. %OS_VERSION% is not expanded
-  # inside the dnf module's COPR "chroot" field, so we avoid hardcoding.
-  - type: script
-    scripts:
       - enable-copr.sh
-
-  # Enable the Fedora LLVM compatibility COPR that provides clang21 / llvm21 /
-  # lld21. Clang 21 is the last known-good version for the current
-  # libobjc2 / GNUstep stack; newer Clang majors break that stack.
-  # The unversioned clang / llvm / lld packages remain installed alongside
-  # for all non-GNUstep development.
-  - type: script
-    scripts:
-      - enable-llvm21-copr.sh
 
   - type: dnf
     install:
       packages:
-        # --- Core build toolchain (needed for Gershwin/GNUstep source builds) ---
-        - git
-        - wget
-        - gcc
-        - gcc-c++
-        - gcc-objc
-        # Default, up-to-date LLVM/Clang — retained for general
-        # development and all non-GNUstep tasks.
-        - clang
-        - llvm
-        - lld
-        # Version-pinned Clang 21 for the GNUstep stack only. These install
-        # into version-specific resource directories and coexist cleanly
-        # with the unversioned packages above.
-        - clang21
-        - clang21-devel
-        - llvm21
-        - lld21
-        - make
-        - cmake
-        - ninja-build
-        - meson
-        - pkgconf-pkg-config
-        - redhat-rpm-config
-        - curl
-        - jq
-        - sudo
-        - unzip
-        - zip
-        - p7zip
-        - xz
-        - file
-
-        # --- GNUstep build prerequisites ---
-        # NOTE: libobjc2, gnustep-make, libdispatch, libs-base (Foundation),
-        # libs-gui (AppKit) and libs-back are ALL built from source by
-        # setup-gnustep.sh using a single Clang 21 + libobjc2 toolchain.
-        #
-        # We intentionally do NOT install gnustep-base / gnustep-base-devel
-        # from Fedora: their headers contain an illegal '__block' on an
-        # Objective-C instance variable that modern Clang rejects as a hard
-        # error.
-        #
-        # libobjc2 / libobjc2-devel / gnustep-make are kept as a system-wide
-        # fallback (gnustep-config in /usr/bin), and were shown to coexist
-        # cleanly with our source build in prior builds -- our
-        # /usr/local/System/Tools/gnustep-config takes PATH precedence.
+        # --- Runtime GNUstep libraries (built in the builders stage) ---
         - libobjc2
-        - libobjc2-devel
         - gnustep-make
-
-        # --- Aspell (required for GSspell.service) ---
-        - aspell
-        - aspell-devel
 
         # --- WindowMaker (the GNUstep window manager) ---
         - WindowMaker
         - WindowMaker-extra
         - WINGs-libs
-        - WINGs-devel
 
-        # --- X11 / graphics development headers for GNUstep & Gershwin ---
-        - libX11-devel
-        - libXext-devel
-        - libXpm-devel
-        - libXft-devel
-        - libXinerama-devel
-        - libXrandr-devel
-        - libXcursor-devel
-        - libXt-devel
-        - libXmu-devel
-        - libpng-devel
-        - libjpeg-turbo-devel
-        - libtiff-devel
-        - freetype-devel
-        - fontconfig-devel
-        - harfbuzz-devel
-        - fribidi-devel
-        - librsvg2-devel
-        - cairo-devel
-        - libart_lgpl-devel
+        # --- Aspell (required for GSspell.service) ---
+        - aspell
 
-        # --- GNUstep/Gershwin build dependencies ---
-        - libxml2-devel
-        - libxslt-devel
-        - openssl-devel
-        - gnutls-devel
-        - libffi-devel
-        - libicu-devel
-        - libcurl-devel
-        - zlib-devel
-        # libs-base: NSData compression
-        - avahi-devel
-        # libs-base: NSNetService / Bonjour
-        - libarchive-devel
-        - libdispatch-devel
-        # provides dispatch.pc fallback; source build shadows it
-        - libnotify-devel
-        - dbus-devel
-        - alsa-lib-devel
-
-        # --- Display manager (LightDM; WDM is too old for modern Fedora) ---
+        # --- Display manager ---
         - lightdm
         - lightdm-gtk-greeter
 
@@ -145,16 +175,14 @@ modules:
         - shared-mime-info
         - hicolor-icon-theme
 
-        # --- Optional GTK compatibility for flatpaks / GTK apps ---
+        # --- GTK compatibility for flatpaks / GTK apps ---
         - gtk3
         - gtk-update-icon-cache
         - gtk-murrine-engine
         - gtk2-engines
-        # Runtime for the Triforce v0.5.2+ AppImage launcher. Without it the
-        # AppImage still opens its classic builder window.
         - webkit2gtk4.1
 
-        # --- Retained Abzu-specific / utility packages ---
+        # --- Abzu-specific / utility packages ---
         - gdouros-akkadian-fonts
         - micro
         - starship
@@ -167,8 +195,6 @@ modules:
         - usbguard
         - usbguard-notifier
         - policycoreutils-python-utils
-        - rust
-        - cargo
         - wine
         - winetricks
         - yagf
@@ -181,7 +207,7 @@ modules:
         - v8-devel
         - b43-firmware
 
-        # --- rEFInd boot manager (split subpackages) ---
+        # --- rEFInd boot manager ---
         - mactel-boot
         - rEFInd-tools
         - rEFInd-unsigned-ia32
@@ -190,25 +216,13 @@ modules:
         - wmweather+
         - feh
 
-        # --- Image / asset tooling retained from original theming pipeline ---
+        # --- Image / asset tooling ---
         - ImageMagick
         - sassc
         - inkscape
         - optipng
 
-        # --- Dependencies for helper scripts ---
-        - fuse3-devel
-        # Required by install-apple2pi.sh
-        - pipx
-        # Required by install-beets.sh
-        - rust
-        # Provides cargo, required by install-snow.sh
-        - nodejs
-        # Required by install-hotline.sh
-        - npm
-        # Required by install-hotline.sh
-
-        # --- Lemonade local LLM server (provides lemond.service) ---
+        # --- Lemonade local LLM server ---
         - lemonade
 
   - type: kargs
@@ -226,17 +240,11 @@ modules:
       - iommu.strict=1
       - lockdown=confidentiality
       - module.sig_enforce=1
-      # Any future AKMODS support will need to be signed
       - l1d_flush=on
       - l1tf=full,force
       - spec_store_bypass_disable=on
       - spectre_v2=on
       - ssbd=force-on
-      # Optional runtime Hardening
-      # sudo rpm-ostree kargs --append=slab_debug=FZ
-      # sudo systemctl reboot
-      # slab_debug=FZ already implies slab_nomerge; add slab_nomerge alone only
-      # if you want cache isolation without the sanity-check overhead.
       - random.trust_bootloader=off
       - random.trust_cpu=off
 
@@ -252,14 +260,12 @@ modules:
       - source: system/var/usrlocal
         destination: /usr/local
         toggle-ownership: false
-        # Done to avoid permissions issues on /usr/local tree
       - source: system/usr/share
         destination: /usr/share
       - source: system/usr/local/bin
         destination: /usr/local/bin
       - source: etc/skel
         destination: /etc/skel
-      # Mac WiFi driver packages
       - source: mac-wifi-pkgs
         destination: /usr/local/share/mac-wifi-pkgs
 
@@ -271,46 +277,47 @@ modules:
         - cockpit.socket
         - lightdm.service
         - lemond.service
-        # First-boot rEFInd installation. Unit file lives at
-        # files/system/etc/systemd/system/abzu-install-refind.service
-        # and is placed at /etc/systemd/system/ by the files module above.
-        # The script self-gates on /var/lib/abzu/refind-installed and on
-        # /sys/firmware/efi, so this is a no-op on non-EFI systems and on
-        # every boot after the first successful run.
         - abzu-install-refind.service
+
+  # -----------------------------------------------------------------------------
+  # Copy compiled artifacts from the builders stage
+  # -----------------------------------------------------------------------------
+  - type: copy
+    from: builders
+    src: /usr/local/bin/hotline-navigator
+    dest: /usr/local/bin/hotline-navigator
+
+  - type: copy
+    from: builders
+    src: /usr/local/bin/snowemu
+    dest: /usr/local/bin/snowemu
+
+  - type: copy
+    from: builders
+    src: /usr/local/bin/beet
+    dest: /usr/local/bin/beet
+
+  - type: copy
+    from: builders
+    src: /usr/local/System
+    dest: /usr/local/System
 
   - type: script
     scripts:
-      # Build & install the full GNUstep stack from source with a single
-      # Clang 21 + libobjc2 toolchain:
-      # libobjc2 -> libdispatch -> gnustep-make -> libs-base (Foundation)
-      # -> libs-gui (AppKit + Tools/GSspell) -> libs-back (x11/cairo)
-      # then Gershwin (Eau theme, Menu.app) and GSDock via copy-assets.sh.
-      # Fedora does not package gnustep-gui/back, and its gnustep-base
-      # headers are incompatible with modern Clang, so nothing from the
-      # GNUstep stack is installed via dnf.
-      - setup-gnustep.sh
       - copy-assets.sh
-
-      # Retained non-GNOME installers
       - install-intel-sde.sh
       - install-apple2pi.sh
       - install-tether.sh
-      - install-hotline.sh
-      - install-snow.sh
       - install-fono.sh
       - install-icloud-linux.sh
       - install-cunai.sh
       - configure-chrony-nts.sh
-      - install-beets.sh
       - install-zaparoo.sh
       - configure-stellarium.sh
       - install-sumer-r-package.sh
       - cuneiform-toggle.sh
       - enable-vaapi.sh
       - install-quiver.sh
-      # Triforce: download the latest Linux builder AppImage by default.
-      # Set TRIFORCE_BUILD_FROM_SOURCE=1 to build it from source instead.
       - install-triforce.sh
 
   - type: default-flatpaks
