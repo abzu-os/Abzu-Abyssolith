@@ -20,10 +20,6 @@ jobs:
           command -v bluebuild
           bluebuild --version
 
-      # Build the image locally from recipe.yml and generate the ISO from it.
-      # This avoids pulling the private GHCR image inside the builder container,
-      # which is the step that consistently fails with "unauthorized" despite
-      # host-level logins and REGISTRY_AUTH_FILE.
       - name: Generate ISO from recipe
         run: |
           sudo bluebuild generate-iso \
@@ -51,6 +47,11 @@ jobs:
       - name: Split ISO for Release (2 GiB per asset)
         if: env.ISO_OVER_LIMIT == 'true'
         run: |
+          # The ISO is built by a root-run container, so the output directory
+          # is owned by root. Hand ownership to the runner user so split can
+          # write the part files.
+          sudo chown -R "$(id -u):$(id -g)" ./iso-output
+
           split -b 1900M --numeric-suffixes=1 --suffix-length=2 \
             "$ISO_PATH" "${ISO_PATH}.part-"
           ls -lh ./iso-output
