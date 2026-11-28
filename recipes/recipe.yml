@@ -2,7 +2,10 @@
 name: abzu
 description: An elegant, powerful operating system for desktops, workstations and homelabs that honours and preserves the ancient traditions.
 base-image: ghcr.io/ublue-os/base-main
-image-version: latest
+# Use the rolling "stable" tag so the build always follows the current stable
+# Fedora release. The "latest" tag is fixed to a specific major version and
+# will not advance automatically.
+image-version: stable
 
 modules:
   # Enable RPM Fusion and Sniffnet before the dnf module for codecs and b43-firmware.
@@ -19,8 +22,8 @@ modules:
       - enable-copr.sh
 
   # Enable the Fedora LLVM compatibility COPR that provides clang21 / llvm21 /
-  # lld21 for Fedora 45. Clang 23 (the default) is incompatible with the
-  # current libobjc2 / GNUstep stack; Clang 21 is the last known-good version.
+  # lld21. Clang 21 is the last known-good version for the current
+  # libobjc2 / GNUstep stack; newer Clang majors break that stack.
   # The unversioned clang / llvm / lld packages remain installed alongside
   # for all non-GNUstep development.
   - type: script
@@ -36,7 +39,7 @@ modules:
         - gcc
         - gcc-c++
         - gcc-objc
-        # Default, up-to-date LLVM/Clang (Clang 23) — retained for general
+        # Default, up-to-date LLVM/Clang — retained for general
         # development and all non-GNUstep tasks.
         - clang
         - llvm
@@ -69,10 +72,9 @@ modules:
         # setup-gnustep.sh using a single Clang 21 + libobjc2 toolchain.
         #
         # We intentionally do NOT install gnustep-base / gnustep-base-devel
-        # from Fedora: their headers (specifically
-        # /usr/include/Foundation/NSBackgroundActivityScheduler.h) contain
-        # an illegal '__block' on an Objective-C instance variable that
-        # modern Clang rejects as a hard error.
+        # from Fedora: their headers contain an illegal '__block' on an
+        # Objective-C instance variable that modern Clang rejects as a hard
+        # error.
         #
         # libobjc2 / libobjc2-devel / gnustep-make are kept as a system-wide
         # fallback (gnustep-config in /usr/bin), and were shown to coexist
@@ -285,7 +287,7 @@ modules:
       # libobjc2 -> libdispatch -> gnustep-make -> libs-base (Foundation)
       # -> libs-gui (AppKit + Tools/GSspell) -> libs-back (x11/cairo)
       # then Gershwin (Eau theme, Menu.app) and GSDock via copy-assets.sh.
-      # Fedora 45 does not package gnustep-gui/back, and its gnustep-base
+      # Fedora does not package gnustep-gui/back, and its gnustep-base
       # headers are incompatible with modern Clang, so nothing from the
       # GNUstep stack is installed via dnf.
       - setup-gnustep.sh
