@@ -88,20 +88,26 @@ fi
 cd /tmp/hotline/hotline-tauri
 
 # -----------------------------------------------------------------------------
-# Ensure both the openssl and openssl-sys crates support OpenSSL 4.0.
+# Resolve critical dependency incompatibilities before building.
 #
-# Fedora 45 ships OpenSSL 4.0.3. OpenSSL 4.0 made several API changes,
-# including making ASN1_STRING opaque and returning const pointers, which
-# breaks older versions of the openssl crate. Support was added in:
-#   - openssl-sys v0.9.114 (already pinned below)
-#   - openssl v0.10.78
-#
-# We pin BOTH crates explicitly to ensure compatibility. The --manifest-path
-# is required because the Cargo.toml lives in src-tauri/.
+# 1. OpenSSL 4.0: Pin openssl-sys and openssl to versions with OpenSSL 4
+#    support.
+# 2. curl-sys: The libcurl FFI bindings also check the system OpenSSL
+#    version and must be updated for the same reason.
+# 3. ashpd/zbus conflict: Update ashpd to a version compatible with the
+#    newer zbus library pulled in by other dependencies. Update zbus itself
+#    to keep the D-Bus stack consistent.
 # -----------------------------------------------------------------------------
 echo "  Pinning openssl-sys to 0.9.114 and openssl to 0.10.78..."
 cargo update --manifest-path src-tauri/Cargo.toml --precise 0.9.114 -p openssl-sys
 cargo update --manifest-path src-tauri/Cargo.toml --precise 0.10.78 -p openssl
+
+echo "  Updating curl-sys for OpenSSL 4.0 compatibility..."
+cargo update --manifest-path src-tauri/Cargo.toml -p curl-sys
+
+echo "  Updating ashpd and zbus to resolve version incompatibility..."
+cargo update --manifest-path src-tauri/Cargo.toml -p ashpd
+cargo update --manifest-path src-tauri/Cargo.toml -p zbus
 
 # Install Node.js dependencies.
 npm install --no-audit --no-fund --fetch-retries=5 --fetch-retry-max-delay=30000
