@@ -41,6 +41,31 @@ BUILD_ROOT="/tmp/abzu-gnustep-build"
 mkdir -p "${BUILD_ROOT}"
 cd "${BUILD_ROOT}"
 
+# ------------------------------------------------------------------
+# Tell clang-21 to use the GNUstep ABI, not the GCC ABI.
+# ------------------------------------------------------------------
+export OBJCFLAGS="-fobjc-runtime=gnustep-2.2 ${OBJCFLAGS:-}"
+export CFLAGS="-fobjc-runtime=gnustep-2.2 ${CFLAGS:-}"
+
+# Register the paths for the dynamic loader.
+mkdir -p /etc/ld.so.conf.d
+echo "/usr/local/lib64" > /etc/ld.so.conf.d/libobjc2.conf
+echo "/usr/local/System/Library/Libraries" > /etc/ld.so.conf.d/gnustep.conf
+ldconfig || true
+
+# ------------------------------------------------------------------
+# Create the libobjc.so.4 symlink NOW,
+# before any configure script runs.
+# ------------------------------------------------------------------
+if [ -f /usr/local/lib64/libobjc.so.4.6 ]; then
+    ln -sf /usr/local/lib64/libobjc.so.4.6 /usr/local/lib64/libobjc.so.4
+    ldconfig
+fi
+
+BUILD_ROOT="/tmp/abzu-gnustep-build"
+mkdir -p "${BUILD_ROOT}"
+cd "${BUILD_ROOT}"
+
 # --- 0. Pre-flight checks ----------------------------------------------------
 echo "--- Verifying GNUstep build prerequisites ---"
 require_cmd() {
