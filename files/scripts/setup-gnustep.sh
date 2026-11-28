@@ -68,12 +68,7 @@ make install
 ldconfig
 cd "${BUILD_ROOT}"
 
-# -----------------------------------------------------------------------------
-# 2. Custom Objective-C compile-and-link check (run AFTER libobjc2 is installed)
-#    This confirms the compiler can produce a runnable binary with the GNUstep
-#    runtime. It is a quick sanity check, but gnustep-base's own test remains
-#    authoritative.
-# -----------------------------------------------------------------------------
+# --- 2. Sanity check the compiler with the new runtime -----------------------
 echo "--- Checking Clang Objective-C compiler with GNUstep runtime ---"
 
 OBJC_CHECK_DIR="$(mktemp -d)"
@@ -100,7 +95,6 @@ if ! "${CC}" -x objective-c \
         -L/usr/local/lib64 -lobjc; then
     echo "ERROR: The Objective-C compiler cannot link a trivial program" >&2
     echo "       against libobjc2 with -fobjc-runtime=gnustep-2.2." >&2
-    echo "       Please ensure libobjc2 is installed in /usr/local/lib64." >&2
     exit 1
 fi
 
@@ -122,7 +116,7 @@ make install
 ldconfig
 cd "${BUILD_ROOT}"
 
-# --- 4. Build gnustep-make (with unified CPPFLAGS) ---------------------------
+# --- 4. Build gnustep-make (with the correct objc-lib-flag) ------------------
 echo "--- Building gnustep-make (with Clang + libobjc2) ---"
 git clone https://github.com/gnustep/tools-make.git
 cd tools-make
@@ -131,7 +125,7 @@ cd tools-make
     --with-layout=gnustep \
     --with-library-combo=ng-gnu-gnu \
     --with-runtime-abi=gnustep-2.2 \
-    --with-objc-lib-flag=lobjc \
+    --with-objc-lib-flag=-lobjc \
     --enable-native-objc-exceptions \
     --enable-objc-arc \
     CC="${CC}" CXX="${CXX}" \
@@ -146,7 +140,6 @@ cd "${BUILD_ROOT}"
 GNUSTEP_SH="/usr/local/System/Library/Makefiles/GNUstep.sh"
 if [ ! -f "${GNUSTEP_SH}" ]; then
     echo "ERROR: expected ${GNUSTEP_SH} not found." >&2
-    find /usr/local /usr/lib64 /usr/share -name 'GNUstep.sh' 2>/dev/null || true
     exit 1
 fi
 echo "Found GNUstep.sh at ${GNUSTEP_SH}"
@@ -157,15 +150,15 @@ set -u
 export LD_LIBRARY_PATH="/usr/local/lib64:/usr/local/lib:/usr/local/System/Library/Libraries:${LD_LIBRARY_PATH:-}"
 
 # -----------------------------------------------------------------------------
-# 5. Build gnustep-base (with explicit runtime linking)
+# 5. Build gnustep-base (no objc-lib-flag; correct LIBS; rpath preserved)
 #
-#    The key change is the addition of --with-objc-lib-flag=-lobjc2 and the
-#    inclusion of an explicit rpath in LDFLAGS. This ensures the configure
-#    test and the final binaries can resolve the libobjc2 symbols at link
-#    time and at run time.
+#    - Removed --with-objc-lib-flag (not recognised by gnustep-base).
+#    - Changed LIBS from -lobjc2 to -lobjc (the actual library name).
+#    - Kept -Wl,-rpath so the configure test binary can find the runtime
+#      at execution time.
 # -----------------------------------------------------------------------------
 echo "--- Building gnustep-base (libs-base) from source ---"
-export LIBS="-L/usr/local/lib64 -lobjc2 ${LIBS:-}"
+export LIBS="-L/usr/local/lib64 -lobjc ${LIBS:-}"
 export LDFLAGS="-L/usr/local/lib64 -Wl,-rpath,/usr/local/lib64 ${LDFLAGS:-}"
 export LD_LIBRARY_PATH="/usr/local/lib64:${LD_LIBRARY_PATH:-}"
 
@@ -173,7 +166,6 @@ git clone https://github.com/gnustep/libs-base.git
 cd libs-base
 ./configure \
     --prefix=/usr/local \
-    --with-objc-lib-flag=-lobjc2 \
     CC="${CC}" CXX="${CXX}" \
     CPPFLAGS="${CPPFLAGS}" \
     OBJCFLAGS="${OBJCFLAGS}" \
