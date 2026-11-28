@@ -23,9 +23,8 @@ export RUSTFLAGS="-C debuginfo=0 -C link-arg=-Wl,--no-keep-memory"
 
 # --- OpenSSL build configuration -----------------------------------------
 # Force openssl-sys to use the system OpenSSL (openssl-devel) instead of
-# attempting to build OpenSSL from source. This avoids the Perl dependency
-# entirely and significantly speeds up the build. The system package is
-# installed below alongside the other Tauri prerequisites.
+# attempting to build OpenSSL from source. The system package is installed
+# below alongside the other Tauri prerequisites.
 export OPENSSL_NO_VENDOR=1
 # -------------------------------------------------------------------------
 
@@ -39,8 +38,7 @@ echo "--- Building Hotline Navigator ---"
 # Rust crates in the dependency tree (webkit2gtk-sys, soup3-sys, etc.).
 #
 # The Perl modules are the build dependencies for OpenSSL's configure
-# script. Even with OPENSSL_NO_VENDOR=1 set above, they are listed here
-# as a defensive measure in case a transitive dependency forces a
+# script, included defensively in case a transitive dependency forces a
 # vendored build.
 # -----------------------------------------------------------------------------
 echo "  Installing Tauri system dependencies..."
@@ -63,20 +61,13 @@ dnf install -y --setopt=install_weak_deps=False \
     libxdo-devel \
     curl wget file
 
-# Ensure pkg-config can find the newly installed .pc files, even if the
-# base image has a non-standard PKG_CONFIG_PATH.
+# Ensure pkg-config can find the newly installed .pc files.
 export PKG_CONFIG_PATH="/usr/lib64/pkgconfig:/usr/share/pkgconfig:${PKG_CONFIG_PATH:-}"
 
 echo "  System dependencies installed."
 
 # -----------------------------------------------------------------------------
 # Ensure the Rust toolchain is available.
-#
-# The earlier revision of this script failed with:
-#   failed to run 'cargo metadata' ... No such file or directory
-# because Rust had never been installed. We install via rustup only when
-# `cargo` is not already on PATH, so the toolchain version is predictable
-# and independent of the distro's packaged version.
 # -----------------------------------------------------------------------------
 if ! command -v cargo >/dev/null 2>&1; then
     echo "  Rust toolchain not found. Installing via rustup..."
@@ -94,10 +85,7 @@ echo "  Rust:  $(rustc  --version)"
 echo "  Cargo: $(cargo  --version)"
 
 # Clone the repository.
-# AUDIT FIX: the bare `git clone` had no retry; one transient GitHub failure
-# aborted the whole image build. Retry with exponential backoff inline so
-# this script stays self-contained (BlueBuild runs each script in its own
-# layer; /tmp/files is only guaranteed for the repo files/ tree).
+# AUDIT FIX: retry the clone to survive transient GitHub failures.
 rm -rf /tmp/hotline
 CLONE_OK=false
 for attempt in 1 2 3 4; do
@@ -117,16 +105,24 @@ fi
 # Build the Tauri application
 cd /tmp/hotline/hotline-tauri
 
+# -----------------------------------------------------------------------------
+# Ensure openssl-sys supports the system OpenSSL version.
+#
+# Fedora 45 ships OpenSSL 4.0.3. The openssl-sys crate only gained OpenSSL
+# 4.0 support in v0.9.114. The dependency resolution was pulling an older
+# version (v0.9.112), causing a panic. We use --precise to force the exact
+# minimum version known to be compatible, bypassing any Cargo.lock pin.
+# -----------------------------------------------------------------------------
+cargo update --precise 0.9.114 -p openssl-sys
+
 # Install Node.js dependencies.
-# AUDIT FIX: npm install hits the public registry and was equally unprotected;
-# give it retries and bounded concurrency.
+# AUDIT FIX: npm install hits the public registry; give it retries.
 npm install --no-audit --no-fund --fetch-retries=5 --fetch-retry-max-delay=30000
 
 # Build the frontend and compile the Rust binary.
-# We deliberately use --no-bundle: the script only needs the raw binary
-# (which it copies to /usr/local/bin below), not the .deb or .AppImage
-# packages. Skipping bundling also avoids failures from linuxdeploy, which
-# needs FUSE and doesn't work reliably inside the build container.
+# We deliberately use --no-bundle: the script only needs the raw binary,
+# not the .deb or .AppImage packages. Skipping bundling also avoids
+# failures from linuxdeploy, which needs FUSE.
 npx tauri build --target x86_64-unknown-linux-gnu --no-bundle
 
 # The `--target x86_64-unknown-linux-gnu` flag causes Cargo to place the
