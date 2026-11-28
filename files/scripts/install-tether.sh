@@ -1,45 +1,78 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
+# -----------------------------------------------------------------------------
+# Install Tether (https://github.com/zackb/tether)
+#
+# This script avoids GitHub API rate limits by primarily using the
+# /releases/latest redirect, which does not consume API quota.
+# An authenticated API call is used only as a fallback.
+# -----------------------------------------------------------------------------
+
 echo "--- Installing Tether ---"
 
 REPO="zackb/tether"
+BINARY_NAME="tether.AppImage"
+INSTALL_DIR="/opt/tether"
 
+# -----------------------------------------------------------------------------
+# 1. Resolve the latest version tag
+# -----------------------------------------------------------------------------
 echo "  Querying latest release of ${REPO}..."
-RELEASE_JSON=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest") || {
-    echo "ERROR: Could not query releases for ${REPO}." >&2
-    exit 1
-}
 
-# Extract the download URL of the first .AppImage asset in the release.
-# This avoids guessing the filename, which varies by project.
-ASSET_URL=$(echo "$RELEASE_JSON" \
-    | jq -r '.assets[] | select(.name | test("\\.AppImage$"; "i")) | .browser_download_url' \
-    | head -n 1)
+TAG=""
 
-if [ -z "$ASSET_URL" ] || [ "$ASSET_URL" = "null" ]; then
-    echo "ERROR: No .AppImage asset found in the latest release of ${REPO}." >&2
-    echo "       Available assets:" >&2
-    echo "$RELEASE_JSON" | jq -r '.assets[].name' >&2 || true
+# Primary method: parse the redirect from /releases/latest (no API rate limit)
+# This is the most reliable method for CI environments.
+if command -v curl >/dev/null 2>&1; then
+    TAG=$(curl -sI "https://github.com/${REPO}/releases/latest" \
+        | grep -i '^location:' \
+        | sed -E 's|.*/tag/([^[:space:]]+).*|\1|' \
+        | tr -d '\r' || true)
+fi
+
+# Fallback method: authenticated API call (only if the redirect parsing failed)
+if [ -z "$TAG" ]; then
+    echo "  Redirect method failed; falling back to authenticated API call..." >&2
+    AUTH_HEADER=()
+    if [ -n "${GITHUB_TOKEN:-}" ]; then
+        AUTH_HEADER=(-H "Authorization: token ${GITHUB_TOKEN}")
+    fi
+
+    TAG=$(curl -fsSL "${AUTH_HEADER[@]}" \
+        "https://api.github.com/repos/${REPO}/releases/latest" \
+        | grep '"tag_name":' \
+        | sed -E 's/.*"([^"]+)".*/\1/' || true)
+fi
+
+if [ -z "$TAG" ]; then
+    echo "ERROR: Could not determine the latest release of ${REPO}." >&2
+    echo "       This may be due to network issues or persistent rate limiting." >&2
     exit 1
 fi
 
-echo "  Downloading: ${ASSET_URL}"
-mkdir -p /opt/tether
-cd /opt/tether
-curl -fL -o tether.AppImage "${ASSET_URL}"
-chmod +x tether.AppImage
+echo "  Latest version: ${TAG}"
 
-# Create desktop entry
-mkdir -p /usr/share/applications
-cat > /usr/share/applications/tether.desktop << 'EOF'
-[Desktop Entry]
-Type=Application
-Name=Tether
-Comment=Bridge your iPhone to Linux
-Exec=/opt/tether/tether.AppImage
-Icon=phone
-Terminal=false
-Categories=Network;Utility;
-EOF
+# -----------------------------------------------------------------------------
+# 2. Construct the download URL and install
+# -----------------------------------------------------------------------------
+# The asset naming convention for Tether is: tether-<version>-aarch64.AppImage
+# We derive the version number from the tag (e.g., v0.3.7 -> 0.3.7).
+VERSION_NUM="${TAG#v}"
+DOWNLOAD_URL="https://github.com/${REPO}/releases/download/${TAG}/tether-${VERSION_NUM}-aarch64.AppImage"
 
-echo "--- Tether installed to /opt/tether/tether.AppImage ---"
+echo "  Downloading: ${DOWNLOAD_URL}"
+
+# Create the install directory.
+mkdir -p "${INSTALL_DIR}"
+
+# Download the AppImage.
+if ! curl -fL --retry 3 --retry-delay 5 -o "${INSTALL_DIR}/${BINARY_NAME}" "${DOWNLOAD_URL}"; then
+    echo "ERROR: Failed to download ${BINARY_NAME} from ${DOWNLOAD_URL}" >&2
+    exit 1
+fi
+
+# Make it executable.
+chmod +x "${INSTALL_DIR}/${BINARY_NAME}"
+
+echo "--- Tether installed to ${INSTALL_DIR}/${BINARY_NAME} ---"
