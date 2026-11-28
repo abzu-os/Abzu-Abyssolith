@@ -21,6 +21,14 @@ export NODE_OPTIONS=--max-old-space-size=2048
 export RUSTFLAGS="-C debuginfo=0 -C link-arg=-Wl,--no-keep-memory"
 # -------------------------------------------------------------------------
 
+# --- OpenSSL build configuration -----------------------------------------
+# Force openssl-sys to use the system OpenSSL (openssl-devel) instead of
+# attempting to build OpenSSL from source. This avoids the Perl dependency
+# entirely and significantly speeds up the build. The system package is
+# installed below alongside the other Tauri prerequisites.
+export OPENSSL_NO_VENDOR=1
+# -------------------------------------------------------------------------
+
 echo "--- Building Hotline Navigator ---"
 
 # -----------------------------------------------------------------------------
@@ -29,8 +37,11 @@ echo "--- Building Hotline Navigator ---"
 # gdk-3.0 is provided by gtk3-devel. The remaining packages are the
 # standard Tauri prerequisites for Fedora and are required by other
 # Rust crates in the dependency tree (webkit2gtk-sys, soup3-sys, etc.).
-# Without these, `cargo build` aborts with:
-#   The system library `gdk-3.0` required by crate `gdk-sys` was not found.
+#
+# The Perl modules are the build dependencies for OpenSSL's configure
+# script. Even with OPENSSL_NO_VENDOR=1 set above, they are listed here
+# as a defensive measure in case a transitive dependency forces a
+# vendored build.
 # -----------------------------------------------------------------------------
 echo "  Installing Tauri system dependencies..."
 
@@ -42,6 +53,11 @@ dnf install -y --setopt=install_weak_deps=False \
     glib2-devel \
     pkgconf-pkg-config \
     openssl-devel \
+    perl-Time-Piece \
+    perl-File-Copy \
+    perl-File-Compare \
+    perl-IPC-Cmd \
+    perl-FindBin \
     libappindicator-gtk3-devel \
     librsvg2-devel \
     libxdo-devel \
@@ -60,8 +76,7 @@ echo "  System dependencies installed."
 #   failed to run 'cargo metadata' ... No such file or directory
 # because Rust had never been installed. We install via rustup only when
 # `cargo` is not already on PATH, so the toolchain version is predictable
-# and independent of the distro's packaged version. This is a defensive
-# fallback in case `rust` and `cargo` are not declared in recipe.yml.
+# and independent of the distro's packaged version.
 # -----------------------------------------------------------------------------
 if ! command -v cargo >/dev/null 2>&1; then
     echo "  Rust toolchain not found. Installing via rustup..."
