@@ -46,7 +46,7 @@ if [ ! -f "zaparoo" ]; then
     exit 1
 fi
 
-install -m 0755 zaparoo /usr/local/bin/zaparoo
+install -Dm755 zaparoo /usr/local/bin/zaparoo
 echo "Zaparoo Core installed to /usr/local/bin/zaparoo"
 
 cd /
