@@ -23,6 +23,61 @@ export RUSTFLAGS="-C debuginfo=0 -C link-arg=-Wl,--no-keep-memory"
 
 echo "--- Building Hotline Navigator ---"
 
+# -----------------------------------------------------------------------------
+# Install Tauri system dependencies (Fedora / Universal Blue)
+#
+# gdk-3.0 is provided by gtk3-devel. The remaining packages are the
+# standard Tauri prerequisites for Fedora and are required by other
+# Rust crates in the dependency tree (webkit2gtk-sys, soup3-sys, etc.).
+# Without these, `cargo build` aborts with:
+#   The system library `gdk-3.0` required by crate `gdk-sys` was not found.
+# -----------------------------------------------------------------------------
+echo "  Installing Tauri system dependencies..."
+
+dnf install -y --setopt=install_weak_deps=False \
+    gtk3-devel \
+    webkit2gtk4.1-devel \
+    javascriptcoregtk4.1-devel \
+    libsoup3-devel \
+    glib2-devel \
+    pkgconf-pkg-config \
+    openssl-devel \
+    libappindicator-gtk3-devel \
+    librsvg2-devel \
+    libxdo-devel \
+    curl wget file
+
+# Ensure pkg-config can find the newly installed .pc files, even if the
+# base image has a non-standard PKG_CONFIG_PATH.
+export PKG_CONFIG_PATH="/usr/lib64/pkgconfig:/usr/share/pkgconfig:${PKG_CONFIG_PATH:-}"
+
+echo "  System dependencies installed."
+
+# -----------------------------------------------------------------------------
+# Ensure the Rust toolchain is available.
+#
+# The earlier revision of this script failed with:
+#   failed to run 'cargo metadata' ... No such file or directory
+# because Rust had never been installed. We install via rustup only when
+# `cargo` is not already on PATH, so the toolchain version is predictable
+# and independent of the distro's packaged version. This is a defensive
+# fallback in case `rust` and `cargo` are not declared in recipe.yml.
+# -----------------------------------------------------------------------------
+if ! command -v cargo >/dev/null 2>&1; then
+    echo "  Rust toolchain not found. Installing via rustup..."
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
+        sh -s -- -y --profile minimal --default-toolchain stable
+fi
+
+if [ -f "$HOME/.cargo/env" ]; then
+    # shellcheck disable=SC1091
+    . "$HOME/.cargo/env"
+fi
+export PATH="$HOME/.cargo/bin:$PATH"
+
+echo "  Rust:  $(rustc  --version)"
+echo "  Cargo: $(cargo  --version)"
+
 # Clone the repository.
 # AUDIT FIX: the bare `git clone` had no retry; one transient GitHub failure
 # aborted the whole image build. Retry with exponential backoff inline so
