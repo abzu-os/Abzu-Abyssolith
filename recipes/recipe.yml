@@ -166,6 +166,8 @@ modules:
         - usbguard
         - usbguard-notifier
         - policycoreutils-python-utils
+        - rust
+        - cargo
         - wine
         - winetricks
         - yagf
