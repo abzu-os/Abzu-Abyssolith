@@ -19,15 +19,10 @@ export RUSTFLAGS="-C debuginfo=0 -C link-arg=-Wl,--no-keep-memory"
 echo "--- Building Hotline Navigator ---"
 
 # -----------------------------------------------------------------------------
-# Install only the system dependencies that the Tauri build actually needs.
+# Install Tauri system dependencies.
 #
-# The Hotline-Navigator project deliberately uses vendored OpenSSL
-# (`openssl = { features = ["vendored"] }` in Cargo.toml) to support its
-# legacy TLS 1.0 compatibility mode. We therefore do NOT set
-# OPENSSL_NO_VENDOR. Instead we install the Perl modules that the OpenSSL
-# build script requires when it compiles the bundled OpenSSL from source.
-#
-# The remaining GTK/WebKit packages are standard Tauri v2 prerequisites.
+# The Hotline project uses vendored OpenSSL (declared in its Cargo.toml), so
+# the Perl modules needed by the OpenSSL build script are installed here.
 # -----------------------------------------------------------------------------
 echo "  Installing Tauri system dependencies..."
 
@@ -95,14 +90,10 @@ MANIFEST="src-tauri/Cargo.toml"
 # -----------------------------------------------------------------------------
 # Dependency compatibility update.
 #
-# The only locked dependency that must be updated for this build is ashpd.
 # The project pins ashpd 0.8.1, which does not compile against the newer zbus
 # trait bounds pulled in by other crates. Updating ashpd (and zbus, for
-# consistency) resolves the E0277 error without touching the vendored OpenSSL
-# configuration.
-#
-# The update is conditional so the script stays correct if the upstream
-# project later changes its dependency set.
+# consistency) resolves the E0277 error. The update is conditional so the
+# script stays correct if the upstream project later changes its dependencies.
 # -----------------------------------------------------------------------------
 has_crate() {
     cargo pkgid --manifest-path "$MANIFEST" -p "$1" >/dev/null 2>&1
@@ -140,6 +131,9 @@ do
 done
 
 if [ -n "$BIN_SRC" ]; then
+    # The builders stage starts from a bare base image that does not create
+    # /usr/local/bin. Create it before installing the binary.
+    mkdir -p /usr/local/bin
     cp "$BIN_SRC" /usr/local/bin/hotline-navigator
     chmod +x /usr/local/bin/hotline-navigator
     echo "Hotline Navigator installed to /usr/local/bin/hotline-navigator (from $BIN_SRC)"
@@ -150,7 +144,7 @@ else
     exit 1
 fi
 
-# Create a desktop entry
+# Create a desktop entry.
 mkdir -p /usr/share/applications
 cat > /usr/share/applications/hotline-navigator.desktop << 'EOF'
 [Desktop Entry]
