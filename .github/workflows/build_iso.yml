@@ -2,25 +2,6 @@ name: Build ISO
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - 'recipes/**'
-      - 'files/scripts/**'
-
-jobs:
-  validate:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install BlueBuild
-        run: |
-          set -o pipefail
-          bash <(curl -sSfL https://raw.githubusercontent.com/blue-build/cli/main/install.sh)
-      - name: Validate recipe
-        run: bluebuild validate recipes/recipe.yml
-
-on:
-  workflow_dispatch:
 
 jobs:
   build-iso:
@@ -39,11 +20,6 @@ jobs:
           command -v bluebuild
           bluebuild --version
 
-      # Validate the recipe structure and module schemas before any image
-      # is pulled or any module runs. `bluebuild validate` checks the YAML
-      # and every module's schema, and exits non-zero on the first error.
-      # This turns a schema mistake into a ~5-second failure instead of a
-      # multi-minute build that fails deep inside a module.
       - name: Validate recipe
         run: bluebuild validate recipes/recipe.yml
 
@@ -71,6 +47,27 @@ jobs:
             echo "ISO_OVER_LIMIT=false" >> "$GITHUB_ENV"
           fi
 
+      # Publish the full ISO as a workflow artifact for testing and internal
+      # distribution. Artifacts allow files larger than the 2 GiB per-asset
+      # limit that applies to GitHub Releases, so this is the only way to
+      # retrieve the single-file ISO when it exceeds that limit.
+      #
+      # compression-level: 0 skips Zlib compression. The ISO is already a
+      # compressed image, so re-compressing it costs minutes and yields
+      # negligible size reduction; actions/upload-artifact explicitly
+      # recommends level 0 for large files that are not easily compressed.
+      #
+      # This step runs before the split so the artifact always contains the
+      # complete ISO, whether or not the release step later splits it.
+      - name: Upload full ISO as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: abzu-abyssolith-iso
+          path: ./iso-output/*.iso
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Split ISO for Release (2 GiB per asset)
         if: env.ISO_OVER_LIMIT == 'true'
         run: |
@@ -87,6 +84,9 @@ jobs:
       # uploaded when it is below that limit; otherwise only the split parts
       # are uploaded. action-gh-release does not support exclusion globs, so
       # the two cases must be handled by separate steps.
+      #
+      # fail_on_unmatched_files ensures the workflow fails if the expected
+      # glob matches nothing, instead of silently creating an empty release.
       - name: Create GitHub Release (single ISO, under 2 GiB)
         if: env.ISO_OVER_LIMIT == 'false'
         uses: softprops/action-gh-release@v2
@@ -96,6 +96,7 @@ jobs:
           files: ./iso-output/*.iso
           generate_release_notes: true
           overwrite_files: true
+          fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -108,5 +109,6 @@ jobs:
           files: ./iso-output/*.part-*
           generate_release_notes: true
           overwrite_files: true
+          fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
