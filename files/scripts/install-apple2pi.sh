@@ -3,6 +3,10 @@ set -euo pipefail
 
 echo "--- Building Apple II Pi (with FUSE 3 fusea2pi) ---"
 
+# The builders stage starts from a bare base image; create the target
+# directories explicitly so the script is self-contained.
+mkdir -p /usr/local/bin /usr/local/sbin /usr/share/a2pi
+
 # -----------------------------------------------------------------------------
 # Verify that FUSE 3 development headers are present. They are provided by
 # the `fuse3-devel` package, which is installed via the dnf module.
