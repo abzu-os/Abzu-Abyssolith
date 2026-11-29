@@ -17,7 +17,6 @@ stages:
       - type: dnf
         install:
           packages:
-            # Core build toolchain
             - git
             - wget
             - gcc
@@ -44,15 +43,11 @@ stages:
             - p7zip
             - xz
             - file
-
-            # GNUstep build prerequisites
             - libobjc2
             - libobjc2-devel
             - gnustep-make
             - aspell-devel
             - WINGs-devel
-
-            # X11 / graphics development headers
             - libX11-devel
             - libXext-devel
             - libXpm-devel
@@ -72,8 +67,6 @@ stages:
             - librsvg2-devel
             - cairo-devel
             - libart_lgpl-devel
-
-            # GNUstep / Gershwin dependencies
             - libxml2-devel
             - libxslt-devel
             - openssl-devel
@@ -88,8 +81,6 @@ stages:
             - libnotify-devel
             - dbus-devel
             - alsa-lib-devel
-
-            # Tauri / Hotline build dependencies
             - gtk3-devel
             - webkit2gtk4.1-devel
             - javascriptcoregtk4.1-devel
@@ -102,37 +93,17 @@ stages:
             - perl-File-Compare
             - perl-IPC-Cmd
             - perl-FindBin
-
-            # Beets / PyGObject build dependencies
             - python3-devel
             - python3-wheel
             - python3-cairo-devel
             - cairo-gobject-devel
             - gobject-introspection-devel
-            - zlib-devel
             - bzip2-devel
             - readline-devel
             - sqlite-devel
             - tk-devel
-
-            # Apple2Pi / FUSE 3 build dependencies
             - fuse3-devel
-
-            # R and the R package build dependencies
-            # (moved here from the final image so the final image needs no
-            # compiler or -devel headers at all).
             - R
-            - libxml2-devel
-            - fontconfig-devel
-            - freetype-devel
-            - harfbuzz-devel
-            - fribidi-devel
-            - libpng-devel
-            - libjpeg-turbo-devel
-            - libtiff-devel
-            - pkgconf-pkg-config
-
-            # Helper-script dependencies
             - pipx
             - rust
             - cargo
@@ -158,38 +129,25 @@ modules:
   - type: dnf
     install:
       packages:
-        # --- Runtime GNUstep libraries (built in the builders stage) ---
         - libobjc2
         - gnustep-make
-
-        # --- WindowMaker (the GNUstep window manager) ---
         - WindowMaker
         - WindowMaker-extra
         - WINGs-libs
-
-        # --- Aspell (required for GSspell.service) ---
         - aspell
-
-        # --- Display manager ---
         - lightdm
         - lightdm-gtk-greeter
-
-        # --- Session / desktop utilities ---
         - xorg-x11-xinit
         - xorg-x11-server-Xorg
         - xterm
         - desktop-file-utils
         - shared-mime-info
         - hicolor-icon-theme
-
-        # --- GTK compatibility for flatpaks / GTK apps ---
         - gtk3
         - gtk-update-icon-cache
         - gtk-murrine-engine
         - gtk2-engines
         - webkit2gtk4.1
-
-        # --- Abzu-specific / utility packages ---
         - gdouros-akkadian-fonts
         - micro
         - starship
@@ -213,8 +171,6 @@ modules:
         - libsass-devel
         - v8-devel
         - b43-firmware
-
-        # --- rEFInd boot manager ---
         - mactel-boot
         - rEFInd-tools
         - rEFInd-unsigned-ia32
@@ -222,14 +178,10 @@ modules:
         - wmCalClock
         - wmweather+
         - feh
-
-        # --- Image / asset tooling ---
         - ImageMagick
         - sassc
         - inkscape
         - optipng
-
-        # --- Lemonade local LLM server ---
         - lemonade
 
   - type: kargs
@@ -286,14 +238,6 @@ modules:
         - lemond.service
         - abzu-install-refind.service
         - a2pi.service
-
-  # -----------------------------------------------------------------------------
-  # Copy compiled artifacts from the builders stage
-  # -----------------------------------------------------------------------------
-  - type: copy
-    from: builders
-    src: /usr/local/bin
-    dest: /usr/local/bin
 
   - type: copy
     from: builders
@@ -399,9 +343,8 @@ modules:
           - org.freedesktop.Platform.VulkanLayer.gamescope
           - org.freedesktop.Platform
 
-        - scope: user
+      - scope: user
 
-  # Final cleanup of scratch files left by earlier script modules.
   - type: script
     scripts:
       - cleanup.sh
