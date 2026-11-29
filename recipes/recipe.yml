@@ -115,8 +115,24 @@ stages:
             - sqlite-devel
             - tk-devel
 
-            # Helper-script dependencies
+            # Apple2Pi / FUSE 3 build dependencies
             - fuse3-devel
+
+            # R and the R package build dependencies
+            # (moved here from the final image so the final image needs no
+            # compiler or -devel headers at all).
+            - R
+            - libxml2-devel
+            - fontconfig-devel
+            - freetype-devel
+            - harfbuzz-devel
+            - fribidi-devel
+            - libpng-devel
+            - libjpeg-turbo-devel
+            - libtiff-devel
+            - pkgconf-pkg-config
+
+            # Helper-script dependencies
             - pipx
             - rust
             - cargo
@@ -129,6 +145,8 @@ stages:
           - install-hotline.sh
           - install-snow.sh
           - install-beets.sh
+          - install-apple2pi.sh
+          - install-sumer-r-package.sh
 
 modules:
   - type: script
@@ -214,29 +232,6 @@ modules:
         # --- Lemonade local LLM server ---
         - lemonade
 
-        # --- Compilers and headers required by final-image scripts ---
-        # install-apple2pi.sh compiles a2joy/fusea2pi from source and needs
-        # fuse3-devel (fuse3.pc + fuse3.h) and a C compiler.
-        # install-sumer-r-package.sh builds R packages from CRAN, which
-        # compile C code against system libraries; the devel headers below
-        # are required by its dependency chain (xml2, systemfonts,
-        # textshaping, ragg).
-        # The LLVM/Clang toolchain stays confined to the builders stage.
-        - fuse3-devel
-        - gcc
-        - gcc-c++
-        - make
-        # R package build dependencies
-        - libxml2-devel
-        - fontconfig-devel
-        - freetype-devel
-        - harfbuzz-devel
-        - fribidi-devel
-        - libpng-devel
-        - libjpeg-turbo-devel
-        - libtiff-devel
-        - pkgconf-pkg-config
-
   - type: kargs
     kargs:
       - preempt=full
@@ -290,6 +285,15 @@ modules:
         - lightdm.service
         - lemond.service
         - abzu-install-refind.service
+        - a2pi.service
+
+  # -----------------------------------------------------------------------------
+  # Copy compiled artifacts from the builders stage
+  # -----------------------------------------------------------------------------
+  - type: copy
+    from: builders
+    src: /usr/local/bin
+    dest: /usr/local/bin
 
   - type: copy
     from: builders
@@ -308,14 +312,33 @@ modules:
 
   - type: copy
     from: builders
+    src: /usr/local/sbin
+    dest: /usr/local/sbin
+
+  - type: copy
+    from: builders
+    src: /usr/share/a2pi
+    dest: /usr/share/a2pi
+
+  - type: copy
+    from: builders
+    src: /etc/systemd/system/a2pi.service
+    dest: /etc/systemd/system/a2pi.service
+
+  - type: copy
+    from: builders
     src: /usr/local/System
     dest: /usr/local/System
+
+  - type: copy
+    from: builders
+    src: /usr/lib64/R/library
+    dest: /usr/lib64/R/library
 
   - type: script
     scripts:
       - copy-assets.sh
       - install-intel-sde.sh
-      - install-apple2pi.sh
       - install-tether.sh
       - install-fono.sh
       - install-icloud-linux.sh
@@ -323,7 +346,6 @@ modules:
       - configure-chrony-nts.sh
       - install-zaparoo.sh
       - configure-stellarium.sh
-      - install-sumer-r-package.sh
       - cuneiform-toggle.sh
       - enable-vaapi.sh
       - install-quiver.sh
