@@ -133,7 +133,7 @@ EOF
 
 finish_install() {
   local built="$1"
-  install -m 755 "$built" "$STAGE/triforce.AppImage"
+  install -Dm755 "$built" "$STAGE/triforce.AppImage"
   printf '%s\n' "$TAG" > "$STAGE/VERSION"
   local icon_id
   icon_id="$(install_icon)"
