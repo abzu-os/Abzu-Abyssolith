@@ -12,7 +12,8 @@ echo "--- Installing icloud-linux ---"
 rm -rf /usr/local/share/icloud-linux
 CLONE_OK=false
 for attempt in 1 2 3 4; do
-    if git clone --depth 1 https://github.com/IsmaeelAkram/icloud-linux.git /usr/local/share/icloud-linux; then
+    if git clone --depth 1 https://github.com/IsmaeelAkram/icloud-linux.git \
+        /usr/local/share/icloud-linux; then
         CLONE_OK=true
         break
     fi
@@ -25,19 +26,18 @@ if [ "$CLONE_OK" != true ]; then
     exit 1
 fi
 
-# Verify the helper actually exists before chmod'ing it -- upstream renamed
+# Verify the helper actually exists before installing it -- upstream renamed
 # files in the past and a missing icloudctl here would otherwise produce a
-# confusing "No such file or directory" from chmod at the end of the log.
+# confusing "No such file or directory" at the end of the log.
 if [ ! -f /usr/local/share/icloud-linux/icloudctl ]; then
     echo "ERROR: icloudctl not found in cloned repo; upstream layout changed." >&2
     ls -la /usr/local/share/icloud-linux >&2 || true
     exit 1
 fi
 
-# Make the icloudctl helper executable
-chmod +x /usr/local/share/icloud-linux/icloudctl
-
-# Create a symlink so it's available on PATH
-ln -sf /usr/local/share/icloud-linux/icloudctl /usr/local/bin/icloudctl
+# Install the helper atomically into /usr/local/bin. `install -Dm755` creates
+# the parent directory if it is absent and sets the mode in one step, so the
+# script no longer depends on another module having created /usr/local/bin.
+install -Dm755 /usr/local/share/icloud-linux/icloudctl /usr/local/bin/icloudctl
 
 echo "--- icloud-linux installed. Run 'icloudctl quickstart ~/iCloud' after first login. ---"
