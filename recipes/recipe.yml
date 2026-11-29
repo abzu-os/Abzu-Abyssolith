@@ -4,16 +4,6 @@ description: An elegant, powerful operating system for desktops, workstations an
 base-image: ghcr.io/ublue-os/base-main
 image-version: latest
 
-# -----------------------------------------------------------------------------
-# Builders stage
-#
-# This stage contains everything needed to compile software from source:
-# compilers, build systems, and -devel headers. Its modules run here and are
-# discarded before the final image is assembled; only the finished artifacts
-# are copied into the final image (see the copy modules below).
-#
-# The base image for a stage is declared with `from:` (not `base:`).
-# -----------------------------------------------------------------------------
 stages:
   - name: builders
     from: ghcr.io/ublue-os/base-main:latest
@@ -140,9 +130,6 @@ stages:
           - install-snow.sh
           - install-beets.sh
 
-# -----------------------------------------------------------------------------
-# Final image
-# -----------------------------------------------------------------------------
 modules:
   - type: script
     scripts:
@@ -226,6 +213,18 @@ modules:
 
         # --- Lemonade local LLM server ---
         - lemonade
+
+        # --- Compilers and headers required by final-image scripts ---
+        # install-apple2pi.sh compiles a2joy/fusea2pi from source and needs
+        # fuse3-devel (fuse3.pc + fuse3.h) and a C compiler.
+        # install-sumer-r-package.sh builds R packages from CRAN, which also
+        # compiles C code and needs a C compiler and make.
+        # These are the only compilers left in the final image; the
+        # LLVM/Clang toolchain stays confined to the builders stage.
+        - fuse3-devel
+        - gcc
+        - gcc-c++
+        - make
 
   - type: kargs
     kargs:
@@ -327,40 +326,27 @@ modules:
       - notify: true
         scope: system
         install:
-          # Browsers
           - net.waterfox.waterfox
           - org.torproject.torbrowser-launcher
           - com.visualstudio.code
-
-          # Communication
           - com.discordapp.Discord
-
-          # Media
           - org.strawberrymusicplayer.strawberry
           - org.audacityteam.Audacity
           - dk.gqrx.gqrx
           - org.lyx.LyX
-
-          # Creativity and science
           - org.kde.krita
           - org.kde.haruna
           - org.stellarium.Stellarium
-
-          # Productivity
           - io.github.diegopvlk.Dosage
           - org.gnuhealth.mygnuhealth
           - app.gmtp.gMTP
           - as.may.moat
           - io.github.heidefinnischen.cuneo
-
-          # Utilities
           - io.github.kolunmi.Bazaar
           - org.freedownloadmanager.Manager
           - com.github.tchx84.Flatseal
           - com.github.zocker_160.SyncThingy
           - org.localsend.localsend_app
-
-          # Gaming
           - com.valvesoftware.Steam
           - com.valvesoftware.Steam.CompatibilityTool.Proton
           - com.valvesoftware.Steam.Utility.steamtinkerlaunch
@@ -377,16 +363,10 @@ modules:
           - com.epicgames.ut2004
           - com.heroicgameslauncher.hgl
           - net.lutris.Lutris
-
-          # Streaming
           - com.obsproject.Studio
           - com.chatterino.chatterino
-
-          # Vulkan layers
           - org.freedesktop.Platform.VulkanLayer.MangoHud
           - org.freedesktop.Platform.VulkanLayer.gamescope
-
-          # Runtime
           - org.freedesktop.Platform
 
       - scope: user
