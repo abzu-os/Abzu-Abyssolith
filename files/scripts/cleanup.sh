@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# -----------------------------------------------------------------------------
+# Final image cleanup.
+#
+# Removes scratch files left behind by earlier script modules. This does not
+# reduce the OCI image size (the data remains in earlier layers), but it does
+# reduce the ISO, because build-container-installer extracts the merged
+# filesystem, in which these paths are absent.
+# -----------------------------------------------------------------------------
+
+echo "--- Final image cleanup ---"
+
+# Package manager caches (populated by the dnf module and by scripts that
+# call dnf themselves).
+dnf clean all 2>/dev/null || true
+rm -rf \
+    /var/cache/dnf \
+    /var/cache/libdnf5 \
+    /var/cache/zypp \
+    /var/cache/apk \
+    /var/cache/apt \
+    /var/cache/pacman \
+    /var/cache/PackageKit
+
+# R build scratch from install-sumer-r-package.sh.
+rm -rf /tmp/Rtmp* /tmp/downloaded_packages 2>/dev/null || true
+
+# Clone / extraction scratch from the other final-image scripts.
+rm -rf \
+    /tmp/apple2pi \
+    /tmp/quiver \
+    /tmp/triforce \
+    /tmp/tether \
+    /tmp/cunai \
+    /tmp/fono 2>/dev/null || true
+
+# The SDE tarball is kept at /var/opt/intel-sde by the files module. Once
+# install-intel-sde.sh has extracted it to /opt/intel-sde, the tarball is
+# no longer needed on the running system.
+rm -f /var/opt/intel-sde/*.tar.xz 2>/dev/null || true
+
+# Generic scratch. /tmp/files is a bind mount during module execution and
+# never persists to the image, so removing /tmp contents here is safe.
+rm -rf /tmp/* /var/tmp/* 2>/dev/null || true
+
+# pipx / cargo caches — defensive; neither tool runs in the final image
+# under the current recipe, but harmless if that changes.
+rm -rf /root/.cache /root/.cargo/registry /root/.cargo/git 2>/dev/null || true
+
+echo "--- Cleanup complete ---"
