@@ -2,6 +2,25 @@ name: Build ISO
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - 'recipes/**'
+      - 'files/scripts/**'
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install BlueBuild
+        run: |
+          set -o pipefail
+          bash <(curl -sSfL https://raw.githubusercontent.com/blue-build/cli/main/install.sh)
+      - name: Validate recipe
+        run: bluebuild validate recipes/recipe.yml
+
+on:
+  workflow_dispatch:
 
 jobs:
   build-iso:
