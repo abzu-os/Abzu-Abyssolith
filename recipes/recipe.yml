@@ -399,7 +399,12 @@ modules:
           - org.freedesktop.Platform.VulkanLayer.gamescope
           - org.freedesktop.Platform
 
-      - scope: user
+        - scope: user
+
+  # Final cleanup of scratch files left by earlier script modules.
+  - type: script
+    scripts:
+      - cleanup.sh
 
   - type: initramfs
 
