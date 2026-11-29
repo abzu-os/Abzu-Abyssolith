@@ -57,17 +57,24 @@ echo "  Latest release: ${TAG}"
 echo "  Downloading: ${ASSET_URL}"
 
 mkdir -p /opt/quiver
-cd /opt/quiver
-curl -fL -o quiver.AppImage "${ASSET_URL}"
-chmod +x quiver.AppImage
-
-# Sanity check: the download must be an ELF binary, not an HTML error page.
-FIRST_BYTES=$(od -A n -t x1 -N 4 quiver.AppImage | tr -d ' \n')
-if [ "${FIRST_BYTES}" != "7f454c46" ]; then
-    echo "ERROR: quiver.AppImage does not start with the ELF magic bytes (got ${FIRST_BYTES})." >&2
-    echo "       Downloaded $(stat -c %s quiver.AppImage) bytes; the download probably failed." >&2
+TMP="/opt/quiver/quiver.AppImage.part"
+if ! curl -fL --retry 3 --retry-delay 5 -o "${TMP}" "${ASSET_URL}"; then
+    rm -f "${TMP}"
+    echo "ERROR: Failed to download ${ASSET_URL}" >&2
     exit 1
 fi
+
+# Sanity check: the download must be an ELF binary, not an HTML error page.
+FIRST_BYTES=$(od -A n -t x1 -N 4 "${TMP}" | tr -d ' \n')
+if [ "${FIRST_BYTES}" != "7f454c46" ]; then
+    rm -f "${TMP}"
+    echo "ERROR: quiver.AppImage does not start with the ELF magic bytes (got ${FIRST_BYTES})." >&2
+    echo "        Downloaded $(stat -c %s "${TMP}") bytes; the download probably failed." >&2
+    exit 1
+fi
+
+install -Dm755 "${TMP}" /opt/quiver/quiver.AppImage
+rm -f "${TMP}"
 
 # Seed the library with the entries that used to be installed standalone.
 # Quiver keeps apps.json beside the AppImage, which is read-only on an
