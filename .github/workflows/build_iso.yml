@@ -20,6 +20,14 @@ jobs:
           command -v bluebuild
           bluebuild --version
 
+      # Validate the recipe structure and module schemas before any image
+      # is pulled or any module runs. `bluebuild validate` checks the YAML
+      # and every module's schema, and exits non-zero on the first error.
+      # This turns a schema mistake into a ~5-second failure instead of a
+      # multi-minute build that fails deep inside a module.
+      - name: Validate recipe
+        run: bluebuild validate recipes/recipe.yml
+
       - name: Generate ISO from recipe
         run: |
           sudo bluebuild generate-iso \
@@ -56,14 +64,30 @@ jobs:
             "$ISO_PATH" "${ISO_PATH}.part-"
           ls -lh ./iso-output
 
-      - name: Create GitHub Release
+      # GitHub release assets are capped at 2 GiB each. The full ISO is only
+      # uploaded when it is below that limit; otherwise only the split parts
+      # are uploaded. action-gh-release does not support exclusion globs, so
+      # the two cases must be handled by separate steps.
+      - name: Create GitHub Release (single ISO, under 2 GiB)
+        if: env.ISO_OVER_LIMIT == 'false'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: iso-${{ github.run_number }}
           name: Abzu Abyssolith ISO ${{ github.run_number }}
-          files: |
-            ./iso-output/*.iso
-            ./iso-output/*.part-*
+          files: ./iso-output/*.iso
           generate_release_notes: true
+          overwrite_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create GitHub Release (split parts, over 2 GiB)
+        if: env.ISO_OVER_LIMIT == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: iso-${{ github.run_number }}
+          name: Abzu Abyssolith ISO ${{ github.run_number }}
+          files: ./iso-output/*.part-*
+          generate_release_notes: true
+          overwrite_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
