@@ -112,11 +112,18 @@ update_crate() {
 update_crate ashpd
 update_crate zbus
 
+# Verify the resulting lockfile is internally consistent and that the
+# build will not need to modify it. This fails fast if a dependency
+# resolution would change, instead of discovering it minutes into the
+# Tauri build.
+echo "  Verifying Cargo.lock consistency with --locked..."
+cargo check --locked --manifest-path src-tauri/Cargo.toml
+
 # Install Node.js dependencies.
 npm install --no-audit --no-fund --fetch-retries=5 --fetch-retry-max-delay=30000
 
 # Build the frontend and compile the Rust binary.
-npx tauri build --target x86_64-unknown-linux-gnu --no-bundle
+npx tauri build --target x86_64-unknown-linux-gnu --no-bundle -- --locked
 
 # Locate the resulting binary.
 BIN_SRC=""
