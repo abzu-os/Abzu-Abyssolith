@@ -217,14 +217,25 @@ modules:
         # --- Compilers and headers required by final-image scripts ---
         # install-apple2pi.sh compiles a2joy/fusea2pi from source and needs
         # fuse3-devel (fuse3.pc + fuse3.h) and a C compiler.
-        # install-sumer-r-package.sh builds R packages from CRAN, which also
-        # compiles C code and needs a C compiler and make.
-        # These are the only compilers left in the final image; the
-        # LLVM/Clang toolchain stays confined to the builders stage.
+        # install-sumer-r-package.sh builds R packages from CRAN, which
+        # compile C code against system libraries; the devel headers below
+        # are required by its dependency chain (xml2, systemfonts,
+        # textshaping, ragg).
+        # The LLVM/Clang toolchain stays confined to the builders stage.
         - fuse3-devel
         - gcc
         - gcc-c++
         - make
+        # R package build dependencies
+        - libxml2-devel
+        - fontconfig-devel
+        - freetype-devel
+        - harfbuzz-devel
+        - fribidi-devel
+        - libpng-devel
+        - libjpeg-turbo-devel
+        - libtiff-devel
+        - pkgconf-pkg-config
 
   - type: kargs
     kargs:
@@ -280,9 +291,6 @@ modules:
         - lemond.service
         - abzu-install-refind.service
 
-  # -----------------------------------------------------------------------------
-  # Copy compiled artifacts from the builders stage
-  # -----------------------------------------------------------------------------
   - type: copy
     from: builders
     src: /usr/local/bin/hotline-navigator
