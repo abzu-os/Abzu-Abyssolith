@@ -28,6 +28,7 @@ jobs:
           sudo bluebuild generate-iso \
             --iso-name abzu-abyssolith.iso \
             --output-dir ./iso-output \
+            --rechunk
             recipe recipes/recipe.yml
 
       - name: Report ISO size
