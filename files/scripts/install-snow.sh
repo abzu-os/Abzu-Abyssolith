@@ -36,8 +36,8 @@ fi
 
 cd /tmp/snow
 
-# Build in release mode.
-cargo build -r
+# Build in and lock to release mode.
+cargo build -r --locked
 
 if [ -f "target/release/snowemu" ]; then
     # The builders stage starts from a bare base image that may not have
