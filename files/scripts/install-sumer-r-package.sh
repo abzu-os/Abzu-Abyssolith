@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "--- Installing sumer R package ---"
+echo "--- Installing R package 'sumer' ---"
+
+# The builders stage starts from a bare base image; create the R library
+# directory explicitly so the install target exists.
+mkdir -p /usr/lib64/R/library
 
 # -----------------------------------------------------------------------------
 # Build-stability hardening (audit fixes):
