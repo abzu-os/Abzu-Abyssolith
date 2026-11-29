@@ -144,6 +144,7 @@ UNIT
     A2PI_UNIT=/usr/share/a2pi/a2pi.service
 fi
 
+mkdir -p /etc/systemd/system
 ln -sf "$A2PI_UNIT" /etc/systemd/system/a2pi.service
 mkdir -p /etc/systemd/system/multi-user.target.wants
 ln -sf "$A2PI_UNIT" \
