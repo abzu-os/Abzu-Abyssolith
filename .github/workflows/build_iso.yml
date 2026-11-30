@@ -8,6 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      packages: write
 
     steps:
       - name: Checkout
@@ -23,13 +24,31 @@ jobs:
       - name: Validate recipe
         run: bluebuild validate recipes/recipe.yml
 
-      - name: Generate ISO from recipe
+      # Build the image with rechunking and push it to GHCR. The image is
+      # needed as a named reference so that `generate-iso image` can pull it
+      # in the next step. Pushing also makes the rechunked image available
+      # for ordinary updates, which is the whole point of rechunking.
+      - name: Build image with rechunk
+        run: |
+          sudo bluebuild build \
+            --rechunk \
+            --push \
+            --registry ghcr.io \
+            --repo ${{ github.repository_owner }}/abzu-abyssolith \
+            --tag latest \
+            recipe recipes/recipe.yml
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Generate the ISO from the rechunked image. `generate-iso image`
+      # accepts an image reference instead of a recipe, so the ISO is built
+      # from exactly the image that was just produced.
+      - name: Generate ISO from rechunked image
         run: |
           sudo bluebuild generate-iso \
             --iso-name abzu-abyssolith.iso \
             --output-dir ./iso-output \
-            --rechunk
-            recipe recipes/recipe.yml
+            image ghcr.io/${{ github.repository_owner }}/abzu-abyssolith:latest
 
       - name: Report ISO size
         run: |
@@ -48,18 +67,6 @@ jobs:
             echo "ISO_OVER_LIMIT=false" >> "$GITHUB_ENV"
           fi
 
-      # Publish the full ISO as a workflow artifact for testing and internal
-      # distribution. Artifacts allow files larger than the 2 GiB per-asset
-      # limit that applies to GitHub Releases, so this is the only way to
-      # retrieve the single-file ISO when it exceeds that limit.
-      #
-      # compression-level: 0 skips Zlib compression. The ISO is already a
-      # compressed image, so re-compressing it costs minutes and yields
-      # negligible size reduction; actions/upload-artifact explicitly
-      # recommends level 0 for large files that are not easily compressed.
-      #
-      # This step runs before the split so the artifact always contains the
-      # complete ISO, whether or not the release step later splits it.
       - name: Upload full ISO as workflow artifact
         uses: actions/upload-artifact@v4
         with:
@@ -72,22 +79,11 @@ jobs:
       - name: Split ISO for Release (2 GiB per asset)
         if: env.ISO_OVER_LIMIT == 'true'
         run: |
-          # The ISO is built by a root-run container, so the output directory
-          # is owned by root. Hand ownership to the runner user so split can
-          # write the part files.
           sudo chown -R "$(id -u):$(id -g)" ./iso-output
-
           split -b 1900M --numeric-suffixes=1 --suffix-length=2 \
             "$ISO_PATH" "${ISO_PATH}.part-"
           ls -lh ./iso-output
 
-      # GitHub release assets are capped at 2 GiB each. The full ISO is only
-      # uploaded when it is below that limit; otherwise only the split parts
-      # are uploaded. action-gh-release does not support exclusion globs, so
-      # the two cases must be handled by separate steps.
-      #
-      # fail_on_unmatched_files ensures the workflow fails if the expected
-      # glob matches nothing, instead of silently creating an empty release.
       - name: Create GitHub Release (single ISO, under 2 GiB)
         if: env.ISO_OVER_LIMIT == 'false'
         uses: softprops/action-gh-release@v2
