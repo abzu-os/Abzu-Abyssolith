@@ -28,15 +28,19 @@ jobs:
       # needed as a named reference so that `generate-iso image` can pull it
       # in the next step. Pushing also makes the rechunked image available
       # for ordinary updates, which is the whole point of rechunking.
+      #
+      # NOTE: `bluebuild build` has no `--repo` or `--tag` flags (tags come
+      # from the recipe's image-version/alt-tags). The supported flags are
+      # `--registry` and `--registry-namespace`, which together form the full
+      # image path, e.g. ghcr.io/<owner>/abzu-abyssolith:<version>.
       - name: Build image with rechunk
         run: |
           sudo bluebuild build \
             --rechunk \
             --push \
             --registry ghcr.io \
-            --repo ${{ github.repository_owner }}/abzu-abyssolith \
-            --tag latest \
-            recipe recipes/recipe.yml
+            --registry-namespace ${{ github.repository_owner }}/abzu-abyssolith \
+            recipes/recipe.yml
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
