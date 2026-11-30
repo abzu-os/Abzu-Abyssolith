@@ -165,5 +165,9 @@ cosign verify --key cosign.pub ghcr.io/blue-build/template
 
 ## License
 
-This project is licensed under the terms of the [LICENSE](LICENSE) file
-found in the repository root.
+The Abzu project code is licensed under the terms of the [LICENSE](LICENSE)
+file found in the repository root (Apache License 2.0). Third-party
+components, artwork and desktop elements shipped in the image remain under
+their respective licenses — see [LICENSES.md](LICENSES.md) for the full
+credits, including artwork and desktop elements courtesy of Chaos Anomaly
+and Liam / Z2r.
