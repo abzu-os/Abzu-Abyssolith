@@ -37,7 +37,11 @@ jobs:
           cosign version || true
           # Confirm the binary is reachable under plain `sudo` (no PATH
           # override), because the build step invokes `sudo bluebuild build`.
-          sudo command -v cosign
+          # NOTE: `command` is a shell builtin, not an executable, so it can
+          # never be run via `sudo` (that yields
+          # "sudo: 'command': command not found" and fails the job). Use
+          # `sh -c` to get a shell that has the builtin available.
+          sudo sh -c 'command -v cosign'
 
       - name: Validate recipe
         run: bluebuild validate recipes/recipe.yml
