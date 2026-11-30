@@ -14,12 +14,30 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # The BlueBuild installer drops cosign into /usr/local/bin, but the
+      # build step runs `sudo bluebuild build`, and sudo's default PATH
+      # (secure_path) does not include every location, so bluebuild cannot
+      # find the required `cosign` binary and fails with:
+      #   "Command cosign doesn't exist and is required to build the image"
+      # Install cosign explicitly here (it lands in /usr/local/bin, which
+      # IS on sudo's secure_path) and verify it is visible under sudo.
       - name: Install BlueBuild
         run: |
           set -o pipefail
           bash <(curl -sSfL https://raw.githubusercontent.com/blue-build/cli/main/install.sh)
           command -v bluebuild
           bluebuild --version
+
+          if ! command -v cosign >/dev/null 2>&1; then
+            echo "Installing cosign"
+            curl -sSfL -o /tmp/cosign \
+              "https://github.com/sigstore/cosign/releases/latest/download/cosign-linux-amd64"
+            sudo install -m 0755 /tmp/cosign /usr/local/bin/cosign
+          fi
+          cosign version || true
+          # Confirm the binary is reachable under plain `sudo` (no PATH
+          # override), because the build step invokes `sudo bluebuild build`.
+          sudo command -v cosign
 
       - name: Validate recipe
         run: bluebuild validate recipes/recipe.yml
