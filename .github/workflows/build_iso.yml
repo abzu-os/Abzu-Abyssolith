@@ -55,9 +55,26 @@ jobs:
       # from the recipe's image-version/alt-tags). The supported flags are
       # `--registry` and `--registry-namespace`, which together form the full
       # image path, e.g. ghcr.io/<owner>/abzu-abyssolith:<version>.
+      #
+      # SIGNING / KEY PAIR: the recipe ends with a `signing` module, so
+      # `bluebuild build` requires the cosign key pair. BlueBuild looks for
+      #   1. ./cosign.pub in the repo root (present), AND
+      #   2. either $COSIGN_PRIVATE_KEY / $BB_PRIVATE_KEY in the environment
+      #      of the bluebuild process, or a ./cosign.key file next to it.
+      # If neither private half is visible it aborts with:
+      #   "Unable to find private/public key pair"
+      #
+      # Two things used to break that lookup here:
+      #   * The job never passed the SIGNING_SECRET into the build at all.
+      #   * Plain `sudo` resets the environment (env_reset), so even an
+      #     `env:`-provided COSIGN_PRIVATE_KEY would be stripped before
+      #     bluebuild ran. Use `sudo -E` (what blue-build/github-action
+      #     itself does) and export the secret into the shell so it survives
+      #     the sudo boundary.
       - name: Build image with rechunk
         run: |
-          sudo bluebuild build \
+          export COSIGN_PRIVATE_KEY='${{ secrets.SIGNING_SECRET }}'
+          sudo -E bluebuild build \
             --rechunk \
             --push \
             --registry ghcr.io \
