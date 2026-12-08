@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 # Dependency policy:
 #   - The project's Cargo.lock is authoritative. The build runs with
 #     --locked so the lockfile cannot change silently.
@@ -6,8 +7,6 @@
 #     updates using `cargo update -p <crate>` before the build.
 #   - No other dependency churn is permitted.
 
-
-#!/usr/bin/env bash
 set -euo pipefail
 
 # --- Memory constraints for the Rust/Tauri release build -----------------
