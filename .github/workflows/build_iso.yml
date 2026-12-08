@@ -68,13 +68,25 @@ jobs:
       #   * The job never passed the SIGNING_SECRET into the build at all.
       #   * Plain `sudo` resets the environment (env_reset), so even an
       #     `env:`-provided COSIGN_PRIVATE_KEY would be stripped before
-      #     bluebuild ran. Use `sudo -E` (what blue-build/github-action
-      #     itself does) and export the secret into the shell so it survives
-      #     the sudo boundary.
+      #     bluebuild ran.
+      #   * `sudo -E` does NOT work on these runners. The job log shows:
+      #       "sudo: preserving the entire environment is not supported,
+      #        '-E' is ignored"
+      #     (Ubuntu 24.04-based GitHub runner images ship a sudo whose
+      #     env_reset policy refuses full-environment preservation, so -E
+      #     is silently dropped). That is why the build kept failing with
+      #     "Unable to find private/public key pair": cosign.pub was found,
+      #     but COSIGN_PRIVATE_KEY never survived the sudo boundary.
+      # The reliable way to cross the sudo boundary is to inject the single
+      # variable explicitly: `sudo env VAR=value command`. This bypasses
+      # env_reset entirely because the assignment happens in the new
+      # environment sudo builds for the child process.
       - name: Build image with rechunk
         run: |
-          export COSIGN_PRIVATE_KEY='${{ secrets.SIGNING_SECRET }}'
-          sudo -E bluebuild build \
+          COSIGN_PRIVATE_KEY='${{ secrets.SIGNING_SECRET }}'
+          sudo env \
+            COSIGN_PRIVATE_KEY="$COSIGN_PRIVATE_KEY" \
+            bluebuild build \
             --rechunk \
             --push \
             --registry ghcr.io \
