@@ -228,17 +228,13 @@ modules:
       - source: mac-wifi-pkgs
         destination: /usr/local/share/mac-wifi-pkgs
 
-  - type: systemd
-    system:
-      enabled:
-        - scx_loader.service
-        - usbguard.service
-        - cockpit.socket
-        - lightdm.service
-        - lemond.service
-        - abzu-install-refind.service
-        - a2pi.service
-
+  # -----------------------------------------------------------------------------
+  # Copy compiled artifacts from the builders stage.
+  #
+  # These copies must complete before the systemd module runs, because the
+  # systemd module enables a2pi.service, whose unit file lives in the
+  # builders stage.
+  # -----------------------------------------------------------------------------
   - type: copy
     from: builders
     src: /usr/local/bin/hotline-navigator
@@ -279,6 +275,25 @@ modules:
     src: /usr/lib64/R/library
     dest: /usr/lib64/R/library
 
+  # -----------------------------------------------------------------------------
+  # Enable systemd units.
+  #
+  # This module runs after the files and copy modules so that every unit file
+  # it references already exists in the final image, whether it was installed
+  # by an RPM, dropped in by the files module, or copied out of the builders
+  # stage.
+  # -----------------------------------------------------------------------------
+  - type: systemd
+    system:
+      enabled:
+        - scx_loader.service
+        - usbguard.service
+        - cockpit.socket
+        - lightdm.service
+        - lemond.service
+        - abzu-install-refind.service
+        - a2pi.service
+
   - type: script
     scripts:
       - copy-assets.sh
@@ -293,7 +308,6 @@ modules:
       - cuneiform-toggle.sh
       - enable-vaapi.sh
       - install-quiver.sh
-      - install-triforce.sh
 
   - type: default-flatpaks
     configurations:
@@ -328,16 +342,8 @@ modules:
           - com.vysp3r.ProtonPlus
           - com.github.Matoking.protontricks
           - app.twintaillauncher.ttl
-          - org.openmw.OpenMW
-          - com.infochunk.OpenMadoola
-          - io.jor.nanosaur
-          - io.jor.nanosaur2
-          - io.github.hedge_dev.hedgemodmanager
-          - com.epicgames.ut99
-          - com.epicgames.ut2004
           - com.heroicgameslauncher.hgl
           - net.lutris.Lutris
-          - com.obsproject.Studio
           - com.chatterino.chatterino
           - org.freedesktop.Platform.VulkanLayer.MangoHud
           - org.freedesktop.Platform.VulkanLayer.gamescope
