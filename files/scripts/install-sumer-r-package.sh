@@ -3,36 +3,68 @@ set -euo pipefail
 
 echo "--- Installing R package 'sumer' ---"
 
+# -----------------------------------------------------------------------------
+# System dependencies for the sumer dependency chain.
+#
+# The sumer package pulls in xml2, systemfonts, textshaping, ragg, and officer,
+# all of which compile C code against system libraries. The builders stage's
+# base image does not include the -devel headers, so they must be installed
+# here before install.packages() runs.
+#
+# The list mirrors the Fedora R build dependencies used by the rstudio e2e
+# setup and the WebGestaltR installation guide.
+# -----------------------------------------------------------------------------
+dnf install -y --setopt=install_weak_deps=False \
+    gcc \
+    gcc-c++ \
+    gcc-gfortran \
+    make \
+    libxml2-devel \
+    fontconfig-devel \
+    freetype-devel \
+    harfbuzz-devel \
+    fribidi-devel \
+    libpng-devel \
+    libjpeg-turbo-devel \
+    libtiff-devel \
+    libwebp-devel \
+    libcurl-devel \
+    openssl-devel \
+    pkgconf-pkg-config
+
 # The builders stage starts from a bare base image; create the R library
 # directory explicitly so the install target exists.
 mkdir -p /usr/lib64/R/library
 
 # -----------------------------------------------------------------------------
-# Build-stability hardening (audit fixes):
+# Build-stability hardening:
 #
-# 1. NETWORK RESILIENCE. cloud.r-project.org redirects to a random CRAN
-#    mirror; transient mirror failures (5xx, connection resets) previously
-#    aborted the whole ISO build with no retry. We now pre-resolve a list of
-#    mirrors and pass them all to install.packages(), which falls back from
-#    one to the next automatically, plus an outer retry loop for the case
-#    where every mirror hiccups simultaneously.
+# 1. NETWORK RESILIENCE. cloud.r-project.org redirects to a random CRAN mirror;
+#    transient mirror failures previously aborted the whole ISO build with no
+#    retry. We pre-resolve a list of mirrors and pass them all to
+#    install.packages(), which falls back from one to the next automatically,
+#    plus an outer retry loop for the case where every mirror hiccups.
 #
-# 2. MEMORY BOUNDS. Ncpus was previously detectCores()-1 with no cap. On
-#    large runners this spawns dozens of parallel gcc processes compiling
-#    C++ heavy dependencies (Rcpp, BH, ...) and the container gets OOM-killed
-#    -- the same class of failure we already had to fix for Hotline and Snow.
-#    Cap parallel compilation at 2 jobs.
+# 2. MEMORY BOUNDS. Ncpus was previously detectCores()-1 with no cap. On large
+#    runners this spawns dozens of parallel gcc processes compiling C++ heavy
+#    dependencies (Rcpp, BH, ...) and the container gets OOM-killed. Cap
+#    parallel compilation at 2 jobs.
 #
 # 3. TIMEOUTS. A hung mirror used to stall the build indefinitely. curl's
 #    low-level timeouts are surfaced through R's download.file method.
 # -----------------------------------------------------------------------------
 
-CRAN_MIRRORS='c(Cloud = "https://cloud.r-project.org", Vienna = "https://cran.aau.at", Mainz = "https://cran.r-project.org", Austin = "https://cran.r-project.r-panda.ca", Wellington = "https://mirror.sit.vu.nz/cran/")'
+CRAN_MIRRORS='c(Cloud = "https://cloud.r-project.org",
+                Vienna = "https://cran.aau.at",
+                Mainz = "https://cran.r-project.org",
+                Austin = "https://cran.r-project.r-panda.ca",
+                Wellington = "https://mirror.sit.vu.nz/cran/")'
 
 MAX_ATTEMPTS=3
 ATTEMPT=1
 while true; do
     echo "  sumer install attempt ${ATTEMPT}/${MAX_ATTEMPTS}"
+
     if Rscript --vanilla -e "
         options(
             repos = ${CRAN_MIRRORS},
@@ -49,11 +81,15 @@ while true; do
                              dependencies = c('Depends', 'Imports', 'LinkingTo'),
                              quiet = FALSE)
             TRUE
-        }, error = function(e) { message('install.packages error: ', conditionMessage(e)); FALSE })
+        }, error = function(e) {
+            message('install.packages error: ', conditionMessage(e))
+            FALSE
+        })
         if (!ok) quit(status = 1)
     "; then
         break
     fi
+
     if [ "${ATTEMPT}" -ge "${MAX_ATTEMPTS}" ]; then
         echo "ERROR: sumer installation failed after ${MAX_ATTEMPTS} attempts." >&2
         exit 1
@@ -68,11 +104,12 @@ done
 # deterministic check.
 if ! Rscript --vanilla -e 'library(sumer)' >/dev/null 2>&1; then
     echo "ERROR: sumer is not loadable after install." >&2
-    echo "       Re-running install with full dependency output for diagnostics:" >&2
+    echo "  Re-running install with full dependency output for diagnostics:" >&2
     Rscript --vanilla -e "
         options(repos = ${CRAN_MIRRORS},
                 download.file.method = 'libcurl')
-        install.packages('sumer', dependencies = c('Depends', 'Imports', 'LinkingTo'))
+        install.packages('sumer',
+                         dependencies = c('Depends', 'Imports', 'LinkingTo'))
     " || true
     if ! Rscript --vanilla -e 'library(sumer)' >/dev/null 2>&1; then
         echo "ERROR: sumer still not loadable. Aborting build." >&2
