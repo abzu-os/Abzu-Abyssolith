@@ -316,7 +316,7 @@ modules:
         install:
           - net.waterfox.waterfox
           - org.torproject.torbrowser-launcher
-          - com.visualstudio.code
+          - com.vscodium.codium
           - com.discordapp.Discord
           - org.strawberrymusicplayer.strawberry
           - org.audacityteam.Audacity
