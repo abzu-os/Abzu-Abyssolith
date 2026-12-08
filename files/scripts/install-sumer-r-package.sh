@@ -6,19 +6,27 @@ echo "--- Installing R package 'sumer' ---"
 # -----------------------------------------------------------------------------
 # System dependencies for the sumer dependency chain.
 #
-# The sumer package pulls in xml2, systemfonts, textshaping, ragg, and officer,
-# all of which compile C code against system libraries. The builders stage's
-# base image does not include the -devel headers, so they must be installed
-# here before install.packages() runs.
+# The sumer package pulls in xml2, systemfonts, textshaping, ragg, officer,
+# shiny, bslib, sass, and fs, all of which compile C/C++ code against system
+# libraries. The builders stage's base image does not include the -devel
+# headers, so they must be installed here before install.packages() runs.
 #
-# The list mirrors the Fedora R build dependencies used by the rstudio e2e
-# setup and the WebGestaltR installation guide.
+# Per-package requirements:
+#   fs          -> libuv-devel               (uv.h, libuv.pc)
+#   sass        -> C++11 compiler (bundles libsass)
+#   xml2        -> libxml2-devel, libcurl-devel, openssl-devel
+#   systemfonts -> fontconfig-devel, freetype-devel
+#   textshaping -> harfbuzz-devel, fribidi-devel, freetype-devel
+#   ragg        -> libpng-devel, libjpeg-turbo-devel, libtiff-devel,
+#                  libwebp-devel, harfbuzz-devel, fribidi-devel
+#   officer     -> openssl-devel (via uuid/openssl), zip (bundles)
 # -----------------------------------------------------------------------------
 dnf install -y --setopt=install_weak_deps=False \
     gcc \
     gcc-c++ \
     gcc-gfortran \
     make \
+    libuv-devel \
     libxml2-devel \
     fontconfig-devel \
     freetype-devel \
@@ -39,26 +47,24 @@ mkdir -p /usr/lib64/R/library
 # -----------------------------------------------------------------------------
 # Build-stability hardening:
 #
-# 1. NETWORK RESILIENCE. cloud.r-project.org redirects to a random CRAN mirror;
-#    transient mirror failures previously aborted the whole ISO build with no
-#    retry. We pre-resolve a list of mirrors and pass them all to
-#    install.packages(), which falls back from one to the next automatically,
-#    plus an outer retry loop for the case where every mirror hiccups.
+# 1. NETWORK RESILIENCE. cloud.r-project.org redirects to a CDN; transient
+#    failures previously aborted the whole ISO build. install.packages() is
+#    given a named vector of mirrors and an outer retry loop, so a single
+#    mirror hiccup no longer fails the build. The mirror list is trimmed to
+#    the two official, currently-reachable endpoints: R queries every listed
+#    repo on every resolve, so dead mirrors add latency without resilience.
 #
-# 2. MEMORY BOUNDS. Ncpus was previously detectCores()-1 with no cap. On large
-#    runners this spawns dozens of parallel gcc processes compiling C++ heavy
-#    dependencies (Rcpp, BH, ...) and the container gets OOM-killed. Cap
-#    parallel compilation at 2 jobs.
+# 2. MEMORY BOUNDS. Ncpus was previously detectCores()-1 with no cap. On
+#    large runners this spawns dozens of parallel gcc processes compiling
+#    C++-heavy dependencies (Rcpp, BH, ...) and the container gets OOM-killed.
+#    Cap parallel compilation at 2 jobs.
 #
 # 3. TIMEOUTS. A hung mirror used to stall the build indefinitely. curl's
 #    low-level timeouts are surfaced through R's download.file method.
 # -----------------------------------------------------------------------------
 
 CRAN_MIRRORS='c(Cloud = "https://cloud.r-project.org",
-                Vienna = "https://cran.aau.at",
-                Mainz = "https://cran.r-project.org",
-                Austin = "https://cran.r-project.r-panda.ca",
-                Wellington = "https://mirror.sit.vu.nz/cran/")'
+                Canonical = "https://cran.r-project.org")'
 
 MAX_ATTEMPTS=3
 ATTEMPT=1
