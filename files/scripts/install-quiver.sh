@@ -3,35 +3,59 @@ set -euo pipefail
 
 echo "--- Installing Quiver Launcher (AppImage) ---"
 
+# Quiver Launcher is a single launcher that replaces the standalone installs
+# this image used to ship:
+# * Daggerfall Unity -> Interkarma/daggerfall-unity (community catalog)
+# * 2 Ship 2 Harkinian -> HarbourMasters/2ship2harkinian (community catalog)
+# * Super Mario Bros. Remastered -> JHDev2006/Super-Mario-Bros.-Remastered-Public (community catalog)
+# * SA Mod Manager -> not covered; use Flatpak Hedge Mod Manager
+#
+# Nothing is baked into the image and nothing is pre-seeded into the user's
+# library. Quiver downloads, installs and updates the games per user, so the
+# image stays slim and the catalog the user sees is always the live one from
+# tgeorgiadis/quiver-community-app-catalog.
 REPO="tgeorgiadis/quiver-launcher"
 ARCH="$(uname -m)"
+
+# Asset naming changed in Tauri v2: filenames now carry the version, e.g.
+#   QuiverLauncher_4.2.1_amd64.AppImage
+#   QuiverLauncher_4.2.1_arm64.apk
+# so match on the architecture-suffixed extension rather than a fixed name.
+# `.sig` files end with `.AppImage.sig`, which does not match `_amd64.AppImage`,
+# so the signature files are excluded automatically.
 case "${ARCH}" in
-    x86_64) ASSET_PATTERN="linux-x64.AppImage" ;;
-    aarch64) ASSET_PATTERN="linux-arm64.AppImage" ;;
+    x86_64)  ASSET_SUFFIX="_amd64.AppImage"  ;;
+    aarch64) ASSET_SUFFIX="_arm64.AppImage"  ;;
     *)
         echo "ERROR: Unsupported architecture for Quiver Launcher: ${ARCH}" >&2
         exit 1
         ;;
 esac
 
-echo "  Querying latest release of ${REPO} (${ASSET_PATTERN})..."
+echo "  Querying latest release of ${REPO} (${ASSET_SUFFIX})..."
 RELEASE_JSON=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest") || {
     echo "ERROR: Could not query releases for ${REPO}." >&2
     exit 1
 }
 
-# Match the AppImage asset for this architecture only. Release filenames are
-# stable ("QuiverLauncher-linux-x64.AppImage"), but match on the suffix so an
-# upstream version stamp in the name would not break us.
+# Match the AppImage for this architecture only.
 ASSET_URL=$(echo "${RELEASE_JSON}" \
-    | jq -r --arg pat "${ASSET_PATTERN}" \
-        '.assets[] | select(.name | endswith($pat)) | .browser_download_url' \
+    | jq -r --arg suf "${ASSET_SUFFIX}" \
+        '.assets[] | select(.name | endswith($suf)) | .browser_download_url' \
     | head -n 1)
 
 if [ -z "${ASSET_URL}" ] || [ "${ASSET_URL}" = "null" ]; then
-    echo "ERROR: No '${ASSET_PATTERN}' asset found in the latest release of ${REPO}." >&2
+    echo "ERROR: No '${ASSET_SUFFIX}' asset found in the latest release of ${REPO}." >&2
     echo "  Available assets:" >&2
     echo "${RELEASE_JSON}" | jq -r '.assets[].name' >&2 || true
+    # On aarch64 the upstream project currently ships only an Android .apk,
+    # not a Linux ARM AppImage. Fail with an actionable message rather than
+    # silently installing the wrong asset.
+    if [ "${ARCH}" = "aarch64" ]; then
+        echo "  NOTE: this release does not include an ARM64 Linux AppImage." >&2
+        echo "        On aarch64, install Quiver Launcher from its Flatpak" >&2
+        echo "        or from the upstream project directly." >&2
+    fi
     exit 1
 fi
 
@@ -62,9 +86,7 @@ rm -f "${TMP}"
 # Desktop entry.
 # NOTE ON SELF-UPDATE: Quiver ships an in-app updater that rewrites the binary
 # next to itself. On an immutable image /opt/quiver is not writable, so the
-# updater will fail -- updates arrive by rebuilding this image instead. If you
-# would rather have per-user self-updates, drop the AppImage into /etc/skel
-# (~/.local/share/QuiverLauncher) and point Exec at that path.
+# updater will fail -- updates arrive by rebuilding this image instead.
 mkdir -p /usr/share/applications
 cat > /usr/share/applications/quiver.desktop << 'EOF'
 [Desktop Entry]
