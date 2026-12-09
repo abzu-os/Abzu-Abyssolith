@@ -8,19 +8,15 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # Required to push the image to GHCR. Without this, the GITHUB_TOKEN
+      # is issued read-only for packages and the push fails with a 403
+      # Forbidden when requesting the registry's bearer token.
       packages: write
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # The BlueBuild installer drops cosign into /usr/local/bin, but the
-      # build step runs `sudo bluebuild build`, and sudo's default PATH
-      # (secure_path) does not include every location, so bluebuild cannot
-      # find the required `cosign` binary and fails with:
-      #   "Command cosign doesn't exist and is required to build the image"
-      # Install cosign explicitly here (it lands in /usr/local/bin, which
-      # IS on sudo's secure_path) and verify it is visible under sudo.
       - name: Install BlueBuild
         run: |
           set -o pipefail
@@ -28,82 +24,50 @@ jobs:
           command -v bluebuild
           bluebuild --version
 
-          if ! command -v cosign >/dev/null 2>&1; then
-            echo "Installing cosign"
-            curl -sSfL -o /tmp/cosign \
-              "https://github.com/sigstore/cosign/releases/latest/download/cosign-linux-amd64"
-            sudo install -m 0755 /tmp/cosign /usr/local/bin/cosign
-          fi
-          cosign version || true
-          # Confirm the binary is reachable under plain `sudo` (no PATH
-          # override), because the build step invokes `sudo bluebuild build`.
-          # NOTE: `command` is a shell builtin, not an executable, so it can
-          # never be run via `sudo` (that yields
-          # "sudo: 'command': command not found" and fails the job). Use
-          # `sh -c` to get a shell that has the builtin available.
-          sudo sh -c 'command -v cosign'
-
       - name: Validate recipe
         run: bluebuild validate recipes/recipe.yml
 
-      # Build the image with rechunking and push it to GHCR. The image is
-      # needed as a named reference so that `generate-iso image` can pull it
-      # in the next step. Pushing also makes the rechunked image available
-      # for ordinary updates, which is the whole point of rechunking.
+      # Build the image with rechunking and push it to GHCR.
       #
-      # NOTE: `bluebuild build` has no `--repo` or `--tag` flags (tags come
-      # from the recipe's image-version/alt-tags). The supported flags are
-      # `--registry` and `--registry-namespace`, which together form the full
-      # image path, e.g. ghcr.io/<owner>/abzu-abyssolith:<version>.
-      #
-      # SIGNING / KEY PAIR: the recipe ends with a `signing` module, so
-      # `bluebuild build` requires the cosign key pair. BlueBuild looks for
-      #   1. ./cosign.pub in the repo root (present), AND
-      #   2. either $COSIGN_PRIVATE_KEY / $BB_PRIVATE_KEY in the environment
-      #      of the bluebuild process, or a ./cosign.key file next to it.
-      # If neither private half is visible it aborts with:
-      #   "Unable to find private/public key pair"
-      #
-      # Two things used to break that lookup here:
-      #   * The job never passed the SIGNING_SECRET into the build at all.
-      #   * Plain `sudo` resets the environment (env_reset), so even an
-      #     `env:`-provided COSIGN_PRIVATE_KEY would be stripped before
-      #     bluebuild ran.
-      #   * `sudo -E` does NOT work on these runners. The job log shows:
-      #       "sudo: preserving the entire environment is not supported,
-      #        '-E' is ignored"
-      #     (Ubuntu 24.04-based GitHub runner images ship a sudo whose
-      #     env_reset policy refuses full-environment preservation, so -E
-      #     is silently dropped). That is why the build kept failing with
-      #     "Unable to find private/public key pair": cosign.pub was found,
-      #     but COSIGN_PRIVATE_KEY never survived the sudo boundary.
-      # The reliable way to cross the sudo boundary is to inject the single
-      # variable explicitly: `sudo env VAR=value command`. This bypasses
-      # env_reset entirely because the assignment happens in the new
-      # environment sudo builds for the child process.
+      # --repo takes the NAMESPACE only (e.g. abzu-os). The recipe's `name`
+      # field (abzu) is appended by BlueBuild to form the full image path:
+      #   ghcr.io/<namespace>/<recipe-name>  ->  ghcr.io/abzu-os/abzu
+      # Passing "abzu-os/abzu-abyssolith" here would produce the doubled
+      # path ghcr.io/abzu-os/abzu-abyssolith/abzu, which GHCR rejects.
       - name: Build image with rechunk
         run: |
-          COSIGN_PRIVATE_KEY='${{ secrets.SIGNING_SECRET }}'
           sudo env \
             COSIGN_PRIVATE_KEY="$COSIGN_PRIVATE_KEY" \
+            COSIGN_PASSWORD="" \
+            GITHUB_TOKEN="$GITHUB_TOKEN" \
             bluebuild build \
-            --rechunk \
-            --push \
-            --registry ghcr.io \
-            --registry-namespace ${{ github.repository_owner }}/abzu-abyssolith \
-            recipes/recipe.yml
+              --rechunk \
+              --push \
+              --registry ghcr.io \
+              --repo ${{ github.repository_owner }} \
+              --tag latest \
+              recipe recipes/recipe.yml
         env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
+          COSIGN_PASSWORD: ""
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # Generate the ISO from the rechunked image. `generate-iso image`
-      # accepts an image reference instead of a recipe, so the ISO is built
-      # from exactly the image that was just produced.
+      # Generate the ISO from the rechunked image that was just pushed.
+      # The image reference must match the one produced by the build step.
       - name: Generate ISO from rechunked image
         run: |
-          sudo bluebuild generate-iso \
-            --iso-name abzu-abyssolith.iso \
-            --output-dir ./iso-output \
-            image ghcr.io/${{ github.repository_owner }}/abzu-abyssolith:latest
+          sudo env \
+            COSIGN_PRIVATE_KEY="$COSIGN_PRIVATE_KEY" \
+            COSIGN_PASSWORD="" \
+            GITHUB_TOKEN="$GITHUB_TOKEN" \
+            bluebuild generate-iso \
+              --iso-name abzu-abyssolith.iso \
+              --output-dir ./iso-output \
+              image ghcr.io/${{ github.repository_owner }}/abzu:latest
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
+          COSIGN_PASSWORD: ""
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Report ISO size
         run: |
