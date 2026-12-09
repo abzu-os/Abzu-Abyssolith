@@ -12,17 +12,16 @@ set -euo pipefail
 
 echo "--- Final image cleanup ---"
 
-# Package manager caches (populated by the dnf module and by scripts that
-# call dnf themselves).
+# Package manager caches.
+#
+# BlueBuild mounts /var/cache/{libdnf5,zypp,apk,apt,pacman} as cache volumes
+# on every RUN step, including this one. Those paths are bind mounts inside
+# the container: `rm -rf` on them fails with "Device or resource busy", and
+# their contents were never part of the image in the first place -- the whole
+# point of --mount=type=cache is to keep package-manager downloads out of
+# image layers. Only the non-mounted dnf paths are worth cleaning here.
 dnf clean all 2>/dev/null || true
-rm -rf \
-    /var/cache/dnf \
-    /var/cache/libdnf5 \
-    /var/cache/zypp \
-    /var/cache/apk \
-    /var/cache/apt \
-    /var/cache/pacman \
-    /var/cache/PackageKit
+rm -rf /var/cache/dnf /var/cache/PackageKit 2>/dev/null || true
 
 # R build scratch from install-sumer-r-package.sh.
 rm -rf /tmp/Rtmp* /tmp/downloaded_packages 2>/dev/null || true
@@ -31,7 +30,6 @@ rm -rf /tmp/Rtmp* /tmp/downloaded_packages 2>/dev/null || true
 rm -rf \
     /tmp/apple2pi \
     /tmp/quiver \
-    /tmp/triforce \
     /tmp/tether \
     /tmp/cunai \
     /tmp/fono 2>/dev/null || true
@@ -41,11 +39,13 @@ rm -rf \
 # no longer needed on the running system.
 rm -f /var/opt/intel-sde/*.tar.xz 2>/dev/null || true
 
-# Generic scratch. /tmp/files is a bind mount during module execution and
-# never persists to the image, so removing /tmp contents here is safe.
+# Generic scratch. /tmp/files and /tmp/scripts are bind mounts during module
+# execution and never persist to the image; the glob matches them and rm
+# reports EBUSY on the mount points, which is why the whole line is guarded
+# with `2>/dev/null || true`.
 rm -rf /tmp/* /var/tmp/* 2>/dev/null || true
 
-# pipx / cargo caches — defensive; neither tool runs in the final image
+# pipx / cargo caches -- defensive; neither tool runs in the final image
 # under the current recipe, but harmless if that changes.
 rm -rf /root/.cache /root/.cargo/registry /root/.cargo/git 2>/dev/null || true
 
