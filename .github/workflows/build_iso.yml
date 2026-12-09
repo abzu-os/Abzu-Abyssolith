@@ -27,18 +27,44 @@ jobs:
           install-dir: /usr/local/bin
           use-sudo: true
 
-      # Choose the push token. If GHCR_PAT is set, it is a PAT with
-      # write:packages and will bypass any organization-level clamp on
-      # GITHUB_TOKEN. Otherwise GITHUB_TOKEN is used.
-      - name: Select push token
+      # ---------------------------------------------------------------------
+      # Verify the PAT can request a push-scoped token from GHCR.
+      #
+      # The organization has locked the default workflow permissions at
+      # read-only, so GITHUB_TOKEN cannot push. A classic PAT with
+      # write:packages is required, and this step fails fast if the PAT is
+      # missing, expired, or not SSO-authorized.
+      # ---------------------------------------------------------------------
+      - name: Verify GHCR push token
         run: |
-          if [ -n "${{ secrets.GHCR_PAT }}" ]; then
-            echo "PUSH_TOKEN=${{ secrets.GHCR_PAT }}" >> "$GITHUB_ENV"
-            echo "Using GHCR_PAT for registry push."
-          else
-            echo "PUSH_TOKEN=${{ secrets.GITHUB_TOKEN }}" >> "$GITHUB_ENV"
-            echo "Using GITHUB_TOKEN for registry push."
+          set -euo pipefail
+          if [ -z "${{ secrets.GHCR_PAT }}" ]; then
+            echo "ERROR: GHCR_PAT secret is not set." >&2
+            echo "  Create a CLASSIC PAT with write:packages scope and store" >&2
+            echo "  it as the repository secret GHCR_PAT." >&2
+            exit 1
           fi
+
+          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" \
+            -u "USERNAME:${{ secrets.GHCR_PAT }}" \
+            "https://ghcr.io/token?service=ghcr.io&scope=repository:abzu-os/abzu:pull,push")
+          echo "Token endpoint HTTP status: ${HTTP_CODE}"
+          if [ "${HTTP_CODE}" != "200" ]; then
+            echo "ERROR: GHCR_PAT cannot obtain a push-scoped token." >&2
+            echo "  - Confirm it is a CLASSIC PAT with write:packages." >&2
+            echo "  - If the organization uses SAML SSO, authorize the PAT." >&2
+            exit 1
+          fi
+          echo "PUSH_TOKEN=${{ secrets.GHCR_PAT }}" >> "$GITHUB_ENV"
+
+      # Log in to GHCR as root so skopeo finds the credentials when the
+      # build pushes the image under sudo.
+      - name: Log in to GHCR as root
+        run: |
+          sudo env PUSH_TOKEN="$PUSH_TOKEN" \
+            skopeo login ghcr.io \
+              --username "${{ github.actor }}" \
+              --password "$PUSH_TOKEN"
 
       - name: Validate recipe
         run: bluebuild validate recipes/recipe.yml
