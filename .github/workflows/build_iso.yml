@@ -27,23 +27,28 @@ jobs:
           install-dir: /usr/local/bin
           use-sudo: true
 
+      # Choose the push token. If GHCR_PAT is set, it is a PAT with
+      # write:packages and will bypass any organization-level clamp on
+      # GITHUB_TOKEN. Otherwise GITHUB_TOKEN is used.
+      - name: Select push token
+        run: |
+          if [ -n "${{ secrets.GHCR_PAT }}" ]; then
+            echo "PUSH_TOKEN=${{ secrets.GHCR_PAT }}" >> "$GITHUB_ENV"
+            echo "Using GHCR_PAT for registry push."
+          else
+            echo "PUSH_TOKEN=${{ secrets.GITHUB_TOKEN }}" >> "$GITHUB_ENV"
+            echo "Using GITHUB_TOKEN for registry push."
+          fi
+
       - name: Validate recipe
         run: bluebuild validate recipes/recipe.yml
 
-      # Build the image with rechunking and push it to GHCR.
-      #
-      # The recipe path is a POSITIONAL argument here; there is no `recipe`
-      # keyword on `bluebuild build`. Writing `recipe recipes/recipe.yml`
-      # makes the CLI treat "recipe" itself as the path, which fails with
-      # "File recipe must exist". The `recipe` keyword is specific to
-      # `generate-iso`, which has `recipe <path>` and `image <ref>`
-      # subcommands.
       - name: Build image with rechunk
         run: |
           sudo env \
             COSIGN_PRIVATE_KEY="$COSIGN_PRIVATE_KEY" \
             COSIGN_PASSWORD="" \
-            GITHUB_TOKEN="$GITHUB_TOKEN" \
+            GITHUB_TOKEN="$PUSH_TOKEN" \
             bluebuild build \
               --rechunk \
               --push \
@@ -53,17 +58,14 @@ jobs:
         env:
           COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
           COSIGN_PASSWORD: ""
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUSH_TOKEN: ${{ env.PUSH_TOKEN }}
 
-      # Generate the ISO from the rechunked image that was just pushed.
-      # `generate-iso` DOES take a subcommand keyword, so `image <ref>` is
-      # correct here.
       - name: Generate ISO from rechunked image
         run: |
           sudo env \
             COSIGN_PRIVATE_KEY="$COSIGN_PRIVATE_KEY" \
             COSIGN_PASSWORD="" \
-            GITHUB_TOKEN="$GITHUB_TOKEN" \
+            GITHUB_TOKEN="$PUSH_TOKEN" \
             bluebuild generate-iso \
               --iso-name abzu-abyssolith.iso \
               --output-dir ./iso-output \
@@ -71,7 +73,7 @@ jobs:
         env:
           COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
           COSIGN_PASSWORD: ""
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUSH_TOKEN: ${{ env.PUSH_TOKEN }}
 
       - name: Report ISO size
         run: |
