@@ -8,9 +8,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      # Required to push the image to GHCR. Without this, the GITHUB_TOKEN
-      # is issued read-only for packages and the push fails with a 403
-      # Forbidden when requesting the registry's bearer token.
+      # Required to push the image to GHCR.
       packages: write
 
     steps:
@@ -29,11 +27,11 @@ jobs:
 
       # Build the image with rechunking and push it to GHCR.
       #
-      # --repo takes the NAMESPACE only (e.g. abzu-os). The recipe's `name`
-      # field (abzu) is appended by BlueBuild to form the full image path:
-      #   ghcr.io/<namespace>/<recipe-name>  ->  ghcr.io/abzu-os/abzu
-      # Passing "abzu-os/abzu-abyssolith" here would produce the doubled
-      # path ghcr.io/abzu-os/abzu-abyssolith/abzu, which GHCR rejects.
+      # --registry          sets the registry host (ghcr.io).
+      # --registry-namespace sets the namespace (abzu-os).
+      # --tag               sets the image tag (latest).
+      # The recipe's `name` field (abzu) is appended automatically by
+      # BlueBuild, producing ghcr.io/abzu-os/abzu:latest.
       - name: Build image with rechunk
         run: |
           sudo env \
@@ -44,7 +42,7 @@ jobs:
               --rechunk \
               --push \
               --registry ghcr.io \
-              --repo ${{ github.repository_owner }} \
+              --registry-namespace ${{ github.repository_owner }} \
               --tag latest \
               recipe recipes/recipe.yml
         env:
@@ -53,7 +51,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Generate the ISO from the rechunked image that was just pushed.
-      # The image reference must match the one produced by the build step.
+      # The image reference matches the one produced by the build step:
+      # ghcr.io/<owner>/abzu:latest.
       - name: Generate ISO from rechunked image
         run: |
           sudo env \
