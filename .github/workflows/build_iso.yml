@@ -8,7 +8,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      # Required to push the image to GHCR.
       packages: write
 
     steps:
@@ -22,12 +21,15 @@ jobs:
           command -v bluebuild
           bluebuild --version
 
-      # cosign is not pre-installed on the Ubuntu runner. The BlueBuild CLI
-      # needs it for signing, and the build fails with
-      # "Command cosign doesn't exist and is required to build the image"
-      # if it is absent.
+      # Install cosign system-wide so it is on root's PATH when bluebuild
+      # runs under sudo. The default install-dir ($HOME/.cosign) is not in
+      # root's PATH, and sudo resets PATH, which caused the persistent
+      # "Command cosign doesn't exist" failure.
       - name: Install Cosign
         uses: sigstore/cosign-installer@v4.1.0
+        with:
+          install-dir: /usr/local/bin
+          use-sudo: true
 
       - name: Validate recipe
         run: bluebuild validate recipes/recipe.yml
