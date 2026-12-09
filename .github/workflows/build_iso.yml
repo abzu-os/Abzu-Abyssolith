@@ -29,9 +29,9 @@ jobs:
       #
       # --registry          sets the registry host (ghcr.io).
       # --registry-namespace sets the namespace (abzu-os).
-      # --tag               sets the image tag (latest).
-      # The recipe's `name` field (abzu) is appended automatically by
-      # BlueBuild, producing ghcr.io/abzu-os/abzu:latest.
+      # The recipe's `name` field (abzu) is appended automatically.
+      # The image tag is taken from the recipe (defaults to `latest`).
+      # NOTE: `--tag` is not a valid flag for `bluebuild build` in v0.9.42.
       - name: Build image with rechunk
         run: |
           sudo env \
@@ -43,7 +43,6 @@ jobs:
               --push \
               --registry ghcr.io \
               --registry-namespace ${{ github.repository_owner }} \
-              --tag latest \
               recipe recipes/recipe.yml
         env:
           COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
