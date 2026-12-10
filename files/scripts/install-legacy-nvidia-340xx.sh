@@ -1,16 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "--- Building legacy NVIDIA 340.108 driver (Debian 340.108-29 patchset) ---"
+echo "--- Building legacy NVIDIA 340.108 driver (Debian + 7.3 ACPI patch) ---"
 
 # -----------------------------------------------------------------------------
-# The MichelBoucey patchset lacked the ACPI backports required for kernel 7.3.
-# Debian's 340.108-29 backports the ACPI changes from drivers 430.09 and
-# 510.85.02 to fix the kernel module build for Linux 7.3.
-#
-# The Debian patches are written against a directory named `NVIDIA-Linux/`.
-# The NVIDIA installer extracts itself into `NVIDIA-Linux-x86_64-340.108/`,
-# so the directory is renamed after extraction to match the patch headers.
+# Kernel 7.3 removed struct acpi_driver and the acpi_bus_register_driver API.
+# The Debian 340.108-29 patches do not cover this specific change, so the
+# module still fails at nv-acpi.o. The Slackware/AUR patchset includes a
+# targeted kernel-7.3.patch that stubs out nv_acpi_init/nv_acpi_uninit on
+# 7.3+ and removes the now-invalid driver registration.
 # -----------------------------------------------------------------------------
 
 # 1. Build dependencies.
@@ -49,51 +47,44 @@ wget -q "${POOL}/nvidia-graphics-drivers-legacy-340xx_${DEB_VERSION}.dsc"
 wget -q "${POOL}/nvidia-graphics-drivers-legacy-340xx_${DEB_VERSION}.debian.tar.xz"
 tar -xf "nvidia-graphics-drivers-legacy-340xx_${DEB_VERSION}.debian.tar.xz"
 
-# 4. Apply every Debian patch in order.
-#
-# Patches are applied from WORKDIR with -p1, so the header
-#     --- a/NVIDIA-Linux/path/to/file
-# resolves to
-#     NVIDIA-Linux/path/to/file
-# which now exists after the rename.
-#
-# Cosmetic patches (man pages) are allowed to fail — they do not affect the
-# kernel module. Kernel-relevant patches must succeed; if one fails, the
-# script aborts with a clear message rather than letting DKMS fail later
-# with a less informative error.
+# 4. Apply every Debian patch in order (documentation-only patches skipped).
 PATCH_FAILED=""
 for patch_file in $(find debian/patches -name '*.patch' | sort); do
     patch_name="$(basename "$patch_file")"
-
-    # Determine whether this patch touches anything other than docs.
     if grep -qE '^--- a/NVIDIA-Linux/' "$patch_file" \
        && ! grep -E '^--- a/NVIDIA-Linux/' "$patch_file" \
               | grep -vqE '\.(1|3|html|txt|md)$'; then
         echo "  Skipping ${patch_name} (documentation only)"
         continue
     fi
-
     echo "  Applying ${patch_name}..."
     if ! patch -p1 --batch --forward --no-backup-if-mismatch < "$patch_file"; then
         PATCH_FAILED="${PATCH_FAILED} ${patch_name}"
-        echo "  ERROR: ${patch_name} did not apply cleanly" >&2
     fi
 done
-
 if [ -n "$PATCH_FAILED" ]; then
-    echo "ERROR: the following non-documentation patches failed to apply:" >&2
-    for p in $PATCH_FAILED; do
-        echo "    $p" >&2
-    done
-    echo "This means the Debian 340.108-29 patches do not match this installer" >&2
-    echo "or this kernel. The build cannot proceed without them." >&2
+    echo "ERROR: Debian patches failed to apply:" >&2
+    for p in $PATCH_FAILED; do echo "    $p" >&2; done
     exit 1
 fi
 
-# 5. Detect the Fedora kernel installed in the image.
+# 5. Apply the kernel 7.3 ACPI patch (Slackware source).
+#
+# The patch expects paths relative to the driver source root, i.e.
+#     kernel/nvidia/nv-acpi.c
+# Applying with -p1 from inside NVIDIA-Linux strips `kernel/` and resolves
+# to nvidia/nv-acpi.c, which is where the file lives after extraction.
+echo "  Applying kernel-7.3-acpi.patch..."
+SLACK_PATCH_URL="https://git.slackware.nl/slackbuilds/plain/system/nvidia-legacy390-kernel/patches/kernel-7.3.patch?h=willysr&id=5d72082cac4a922115d5ad4892a6b2fb7ffb93e2"
+wget -q -O kernel-7.3-acpi.patch "$SLACK_PATCH_URL"
+if ! ( cd "$NV_SRC" && patch -p1 --batch --forward --no-backup-if-mismatch < ../kernel-7.3-acpi.patch ); then
+    echo "ERROR: kernel-7.3-acpi.patch failed to apply. The driver cannot build against kernel 7.3 without it." >&2
+    exit 1
+fi
+
+# 6. Detect the Fedora kernel installed in the image.
 HOST_KERNEL="$(uname -r)"
 FEDORA_KERNEL=""
-
 for kdir in /lib/modules/*; do
     [ -d "$kdir" ] || continue
     kver="$(basename "$kdir")"
@@ -102,23 +93,17 @@ for kdir in /lib/modules/*; do
         FEDORA_KERNEL="$kver"
     fi
 done
-
 if [ -z "$FEDORA_KERNEL" ]; then
-    FEDORA_KERNEL=$(ls /lib/modules/ \
-        | grep -v -F "$HOST_KERNEL" \
-        | sort -V \
-        | tail -1 || true)
+    FEDORA_KERNEL=$(ls /lib/modules/ | grep -v -F "$HOST_KERNEL" | sort -V | tail -1 || true)
 fi
-
 if [ -z "$FEDORA_KERNEL" ]; then
     echo "ERROR: could not determine the Fedora kernel version." >&2
     ls -la /lib/modules/ >&2 || true
     exit 1
 fi
-
 echo "Building kernel module for Fedora kernel: $FEDORA_KERNEL"
 
-# 6. DKMS wrapper forcing the Fedora kernel on build/install.
+# 7. DKMS wrapper forcing the Fedora kernel on build/install.
 REAL_DKMS="$(command -v dkms)"
 mkdir -p /tmp/dkms-wrapper
 cat > /tmp/dkms-wrapper/dkms <<WRAPPER
@@ -141,7 +126,7 @@ exec "$REAL_DKMS" "\$@"
 WRAPPER
 chmod +x /tmp/dkms-wrapper/dkms
 
-# 7. Copy the patched source into the DKMS tree and build.
+# 8. Copy the patched source into the DKMS tree and build.
 mkdir -p /usr/src/nvidia-340.108
 cp -a "$NV_SRC"/. /usr/src/nvidia-340.108/
 
@@ -159,7 +144,7 @@ PATH="/tmp/dkms-wrapper:$PATH" dkms add -m nvidia -v 340.108 2>/dev/null || true
 PATH="/tmp/dkms-wrapper:$PATH" dkms build -m nvidia -v 340.108 -k "$FEDORA_KERNEL"
 PATH="/tmp/dkms-wrapper:$PATH" dkms install -m nvidia -v 340.108 -k "$FEDORA_KERNEL"
 
-# 8. Install the userspace components from the patched installer.
+# 9. Install the userspace components.
 ./"$NV_SRC"/nvidia-installer \
     --no-kernel-module \
     --no-drm \
@@ -167,14 +152,14 @@ PATH="/tmp/dkms-wrapper:$PATH" dkms install -m nvidia -v 340.108 -k "$FEDORA_KER
     --no-nouveau-check \
     --silent
 
-# 9. Blacklist Nouveau.
+# 10. Blacklist Nouveau.
 KARGS_FILE="/usr/lib/bootc/kargs.d/10-nvidia-legacy.toml"
 mkdir -p "$(dirname "$KARGS_FILE")"
 cat > "$KARGS_FILE" <<'EOF'
 kargs = ["rd.driver.blacklist=nouveau", "modprobe.blacklist=nouveau"]
 EOF
 
-# 10. Clean up.
+# 11. Clean up.
 cd /
 rm -rf "$WORKDIR" /tmp/dkms-wrapper
 
