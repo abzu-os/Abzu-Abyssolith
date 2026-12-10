@@ -8,13 +8,12 @@ echo "--- Building legacy NVIDIA 340.108 driver from source ---"
 # We build the official NVIDIA 340.108 installer with the community
 # patchset from dkosmari/nvidia-340.108-updated.
 #
-# DKMS KEY POINT:
-# The build container shares the host kernel (e.g. 7.0.0-1020-azure), so
-# `uname -r` reports the host kernel, not the Fedora kernel shipped in the
-# image. The dkosmari Makefile's `install` target calls `dkms build` and
-# `dkms install` without `-k`, so DKMS defaults to `uname -r` and fails.
-# We intercept those two commands with a small wrapper on PATH that injects
-# `-k $FEDORA_KERNEL`, leaving the upstream Makefile untouched.
+# PATCHSET COMPATIBILITY:
+# The dkosmari patchset was last updated for kernel 6.5.x. Kernel 7.3
+# requires additional ACPI and screen_info patches (see Debian changelog
+# for nvidia-graphics-drivers-legacy-340xx 340.108-29). This script does
+# not yet include those patches. When make install fails, it prints the
+# DKMS build log so the exact missing patch can be identified.
 # -----------------------------------------------------------------------------
 
 # 1. Build dependencies.
@@ -37,10 +36,6 @@ cd "$WORKDIR"
 ./apply-patch.sh
 
 # 3. Detect the Fedora kernel installed in the image.
-#
-# Preference order:
-#   a) the newest kernel whose name contains `.fc<number>.` (Fedora build)
-#   b) any kernel that is not the container host kernel from `uname -r`
 HOST_KERNEL="$(uname -r)"
 FEDORA_KERNEL=""
 
@@ -78,11 +73,6 @@ fi
 
 # 4. Install the kernel module via the upstream Makefile, with a dkms
 #    wrapper that forces the Fedora kernel on build/install commands.
-#
-#    `make install` is what creates /usr/src/nvidia-340.108/ and writes the
-#    dkms.conf; skipping it leaves DKMS with nothing to build. Running it
-#    through the wrapper preserves that setup step while redirecting the
-#    kernel target.
 REAL_DKMS="$(command -v dkms)"
 mkdir -p /tmp/dkms-wrapper
 cat > /tmp/dkms-wrapper/dkms <<WRAPPER
@@ -105,11 +95,19 @@ exec "$REAL_DKMS" "\$@"
 WRAPPER
 chmod +x /tmp/dkms-wrapper/dkms
 
-PATH="/tmp/dkms-wrapper:$PATH" make install
+# Run make install. If it fails, print the DKMS build log and exit.
+if ! PATH="/tmp/dkms-wrapper:$PATH" make install; then
+    echo "" >&2
+    echo "ERROR: Kernel module build failed." >&2
+    echo "The DKMS build log is printed below. This reveals the exact" >&2
+    echo "compiler error caused by the kernel 7.3 incompatibility." >&2
+    echo "------------------------------------------------------------" >&2
+    cat /var/lib/dkms/nvidia/340.108/build/make.log >&2 || true
+    echo "------------------------------------------------------------" >&2
+    exit 1
+fi
 
-# 5. Install the userspace components (OpenGL libraries, Xorg driver,
-#    nvidia-smi, etc.) with the patched installer. The kernel module was
-#    already built and installed via DKMS in the previous step.
+# 5. Install the userspace components.
 ./NVIDIA-Linux-x86_64-340.108.run \
     --no-kernel-module \
     --no-drm \
