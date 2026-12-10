@@ -1,20 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "--- Building legacy NVIDIA 340.108 driver from source (Debian patchset) ---"
+echo "--- Building legacy NVIDIA 340.108 driver from source (MichelBoucey patchset) ---"
 
 # -----------------------------------------------------------------------------
-# The dkosmari/nvidia-340.108-updated patchset is outdated and fails on
-# kernel 7.3 due to the removal of drm/drm_legacy.h. The Debian project
-# maintains an actively updated patchset that includes fixes for kernel 7.3
-# (see nvidia-graphics-drivers-legacy-340xx version 340.108-29).
-#
-# The correct Salsa repository is:
-#   https://salsa.debian.org/nvidia-team/nvidia-graphics-drivers.git
-#   branch: 340xx/main
-#
-# If the Git clone fails, the script falls back to downloading the released
-# Debian source package from the Debian pool, which contains the same patches.
+# The Debian patchset did not resolve the kernel 7.3 compilation failure on
+# Fedora. The MichelBoucey/nvidia-340xx repository is actively maintained and
+# includes a dedicated 0022-kernel-7.3.patch, making it the most likely source
+# of a successful build on the 7.3.8 Fedora kernel.
 # -----------------------------------------------------------------------------
 
 # 1. Build dependencies.
@@ -27,36 +20,35 @@ dnf install -y --exclude=nvidia-driver-common \
     libglvnd-devel \
     xorg-x11-server-devel \
     git \
-    patch \
-    wget \
-    dpkg-dev \
-    debhelper
+    patch
 
-# 2. Obtain the Debian patchset.
+# 2. Clone the MichelBoucey patchset.
 WORKDIR="/tmp/nvidia-340-build"
 rm -rf "$WORKDIR"
-mkdir -p "$WORKDIR"
+git clone https://github.com/MichelBoucey/nvidia-340xx.git "$WORKDIR"
 cd "$WORKDIR"
 
-# Try the Git clone first.
-if git clone -b 340xx/main \
-    https://salsa.debian.org/nvidia-team/nvidia-graphics-drivers.git \
-    "$WORKDIR/debian-src" 2>/dev/null; then
-    echo "Using Debian Salsa Git repository."
-    cd "$WORKDIR/debian-src"
-else
-    # Fallback: download the released Debian source package.
-    echo "Salsa clone failed; falling back to the Debian pool."
-    DEB_VERSION="340.108-29"
-    POOL_URL="https://deb.debian.org/debian/pool/non-free/n/nvidia-graphics-drivers-legacy-340xx"
-    wget -q "${POOL_URL}/nvidia-graphics-drivers-legacy-340xx_${DEB_VERSION}.dsc"
-    wget -q "${POOL_URL}/nvidia-graphics-drivers-legacy-340xx_${DEB_VERSION}.debian.tar.xz"
-    # Extract the Debian packaging directory, which contains the patches.
-    tar -xf "nvidia-graphics-drivers-legacy-340xx_${DEB_VERSION}.debian.tar.xz"
-    cd "$WORKDIR"
+# 3. Download the official NVIDIA installer. The patchset expects the
+#    installer to be present in the build directory.
+NVIDIA_RUN="NVIDIA-Linux-x86_64-340.108.run"
+if [ ! -f "$NVIDIA_RUN" ]; then
+    wget -q -O "$NVIDIA_RUN" \
+        "https://us.download.nvidia.com/XFree86/Linux-x86_64/340.108/NVIDIA-Linux-x86_64-340.108.run"
+    chmod +x "$NVIDIA_RUN"
 fi
 
-# 3. Detect the Fedora kernel installed in the image.
+# 4. Unpack the installer and apply every patch in order.
+#    The MichelBoucey repository provides numbered patches (0001, 0002, ...,
+#    0022-kernel-7.3.patch). Applying them in sequence is the intended method.
+./"$NVIDIA_RUN" --extract-only
+NV_SRC="NVIDIA-Linux-x86_64-340.108"
+
+for patch_file in $(ls [0-9][0-9][0-9][0-9]-*.patch | sort); do
+    echo "Applying ${patch_file}..."
+    patch -d "$NV_SRC" -p1 < "$patch_file"
+done
+
+# 5. Detect the Fedora kernel installed in the image.
 HOST_KERNEL="$(uname -r)"
 FEDORA_KERNEL=""
 
@@ -85,7 +77,7 @@ fi
 
 echo "Building kernel module for Fedora kernel: $FEDORA_KERNEL"
 
-# 4. Install the kernel module via DKMS with a wrapper that forces the
+# 6. Install the kernel module via DKMS with a wrapper that forces the
 #    Fedora kernel on build/install commands.
 REAL_DKMS="$(command -v dkms)"
 mkdir -p /tmp/dkms-wrapper
@@ -109,22 +101,13 @@ exec "$REAL_DKMS" "\$@"
 WRAPPER
 chmod +x /tmp/dkms-wrapper/dkms
 
-# Run the Debian build scripts through the wrapper. The Debian source tree
-# provides a debian/rules system, but for DKMS we can use the generated
-# installer from the patches. The simplest reliable path is to use the
-# dkms command directly after unpacking the Debian source.
-#
-# The Debian source tree contains the patched kernel module source under
-# /usr/src/nvidia-340.108 after running the debian/rules setup. To keep
-# this script self-contained, we use the dkms add/build/install sequence
-# against the patched source that the Debian packaging provides.
-#
-# Copy the patched source into the DKMS tree.
+# The MichelBoucey patchset is designed for direct module compilation. We
+# copy the patched source into the DKMS tree and run the DKMS commands
+# through the wrapper so the module is built for the Fedora kernel.
 mkdir -p /usr/src/nvidia-340.108
-cp -a debian-src/. /usr/src/nvidia-340.108/ 2>/dev/null || \
-    cp -a "$WORKDIR"/debian-src/. /usr/src/nvidia-340.108/
+cp -a "$NV_SRC"/. /usr/src/nvidia-340.108/
 
-# Create a minimal dkms.conf if the Debian packaging does not provide one.
+# Create a minimal dkms.conf if the patchset does not provide one.
 if [ ! -f /usr/src/nvidia-340.108/dkms.conf ]; then
     cat > /usr/src/nvidia-340.108/dkms.conf <<EOF
 PACKAGE_NAME="nvidia"
@@ -141,30 +124,23 @@ PATH="/tmp/dkms-wrapper:$PATH" dkms add -m nvidia -v 340.108 2>/dev/null || true
 PATH="/tmp/dkms-wrapper:$PATH" dkms build -m nvidia -v 340.108 -k "$FEDORA_KERNEL"
 PATH="/tmp/dkms-wrapper:$PATH" dkms install -m nvidia -v 340.108 -k "$FEDORA_KERNEL"
 
-# 5. Install the userspace components from the official NVIDIA installer.
-#    The installer is downloaded by the Debian apply-patch script in the
-#    Git path; for the pool fallback, download it directly.
-NVIDIA_RUN="/tmp/NVIDIA-Linux-x86_64-340.108.run"
-if [ ! -f "$NVIDIA_RUN" ]; then
-    wget -q -O "$NVIDIA_RUN" \
-        "https://us.download.nvidia.com/XFree86/Linux-x86_64/340.108/NVIDIA-Linux-x86_64-340.108.run"
-    chmod +x "$NVIDIA_RUN"
-fi
-"$NVIDIA_RUN" \
+# 7. Install the userspace components from the official NVIDIA installer.
+#    The installer is already extracted and patched.
+./"$NV_SRC"/nvidia-installer \
     --no-kernel-module \
     --no-drm \
     --no-x-check \
     --no-nouveau-check \
     --silent
 
-# 6. Blacklist Nouveau via bootc kargs.
+# 8. Blacklist Nouveau via bootc kargs.
 KARGS_FILE="/usr/lib/bootc/kargs.d/10-nvidia-legacy.toml"
 mkdir -p "$(dirname "$KARGS_FILE")"
 cat > "$KARGS_FILE" <<'EOF'
 kargs = ["rd.driver.blacklist=nouveau", "modprobe.blacklist=nouveau"]
 EOF
 
-# 7. Clean up.
+# 9. Clean up.
 cd /
 rm -rf "$WORKDIR" /tmp/dkms-wrapper
 
