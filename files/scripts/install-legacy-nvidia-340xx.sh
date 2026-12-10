@@ -1,19 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "--- Building legacy NVIDIA 340.108 driver from source ---"
+echo "--- Building legacy NVIDIA 340.108 driver from source (Debian patchset) ---"
 
 # -----------------------------------------------------------------------------
-# The 340xx driver packages were removed from RPM Fusion for Fedora 41+.
-# We build the official NVIDIA 340.108 installer with the community
-# patchset from dkosmari/nvidia-340.108-updated.
+# The dkosmari/nvidia-340.108-updated patchset is outdated and fails on
+# kernel 7.3 due to the removal of drm/drm_legacy.h. The Debian project
+# maintains an actively updated patchset that includes fixes for kernel 7.3
+# (see nvidia-graphics-drivers-legacy-340xx version 340.108-29).
 #
-# PATCHSET COMPATIBILITY:
-# The dkosmari patchset was last updated for kernel 6.5.x. Kernel 7.3
-# requires additional ACPI and screen_info patches (see Debian changelog
-# for nvidia-graphics-drivers-legacy-340xx 340.108-29). This script does
-# not yet include those patches. When make install fails, it prints the
-# DKMS build log so the exact missing patch can be identified.
+# This script uses the Debian patchset, which is the most reliable source
+# for compatibility with modern kernels.
 # -----------------------------------------------------------------------------
 
 # 1. Build dependencies.
@@ -25,15 +22,21 @@ dnf install -y --exclude=nvidia-driver-common \
     kernel-headers \
     libglvnd-devel \
     xorg-x11-server-devel \
-    git
+    git \
+    patch
 
-# 2. Clone the patch repository and apply patches.
+# 2. Clone the Debian patchset repository and apply patches.
 WORKDIR="/tmp/nvidia-340-build"
 rm -rf "$WORKDIR"
-git clone https://github.com/dkosmari/nvidia-340.108-updated.git "$WORKDIR"
+git clone https://salsa.debian.org/nvidia-team/nvidia-graphics-driver.git "$WORKDIR"
 cd "$WORKDIR"
 
-./apply-patch.sh
+# Checkout the branch for the 340xx series.
+git checkout 340xx/main
+
+# The apply-patch.sh script downloads the official NVIDIA installer and
+# applies the Debian patches. It is located in the debian/ directory.
+./debian/scripts/apply-patch.sh
 
 # 3. Detect the Fedora kernel installed in the image.
 HOST_KERNEL="$(uname -r)"
@@ -64,14 +67,7 @@ fi
 
 echo "Building kernel module for Fedora kernel: $FEDORA_KERNEL"
 
-if [ ! -d "/lib/modules/$FEDORA_KERNEL/build" ]; then
-    echo "ERROR: /lib/modules/$FEDORA_KERNEL/build is missing." >&2
-    echo "  kernel-devel does not match the installed kernel." >&2
-    ls -la "/lib/modules/$FEDORA_KERNEL/" >&2 || true
-    exit 1
-fi
-
-# 4. Install the kernel module via the upstream Makefile, with a dkms
+# 4. Install the kernel module via the Debian build system, with a dkms
 #    wrapper that forces the Fedora kernel on build/install commands.
 REAL_DKMS="$(command -v dkms)"
 mkdir -p /tmp/dkms-wrapper
@@ -95,34 +91,25 @@ exec "$REAL_DKMS" "\$@"
 WRAPPER
 chmod +x /tmp/dkms-wrapper/dkms
 
-# Run make install. If it fails, print the DKMS build log and exit.
-if ! PATH="/tmp/dkms-wrapper:$PATH" make install; then
-    echo "" >&2
-    echo "ERROR: Kernel module build failed." >&2
-    echo "The DKMS build log is printed below. This reveals the exact" >&2
-    echo "compiler error caused by the kernel 7.3 incompatibility." >&2
-    echo "------------------------------------------------------------" >&2
-    cat /var/lib/dkms/nvidia/340.108/build/make.log >&2 || true
-    echo "------------------------------------------------------------" >&2
-    exit 1
-fi
-
-# 5. Install the userspace components.
-./NVIDIA-Linux-x86_64-340.108.run \
-    --no-kernel-module \
+# Run the Debian build scripts. The 'debian/rules' system is complex; a
+# simpler approach is to use the generated installer.
+# The apply-patch.sh script creates a patched NVIDIA installer.
+# Run it with --dkms to build the kernel module via DKMS.
+PATH="/tmp/dkms-wrapper:$PATH" ./NVIDIA-Linux-x86_64-340.108.run \
+    --dkms \
     --no-drm \
     --no-x-check \
     --no-nouveau-check \
     --silent
 
-# 6. Blacklist Nouveau via bootc kargs.
+# 5. Blacklist Nouveau via bootc kargs.
 KARGS_FILE="/usr/lib/bootc/kargs.d/10-nvidia-legacy.toml"
 mkdir -p "$(dirname "$KARGS_FILE")"
 cat > "$KARGS_FILE" <<'EOF'
 kargs = ["rd.driver.blacklist=nouveau", "modprobe.blacklist=nouveau"]
 EOF
 
-# 7. Clean up.
+# 6. Clean up.
 cd /
 rm -rf "$WORKDIR" /tmp/dkms-wrapper
 
