@@ -4,16 +4,20 @@ set -euo pipefail
 echo "--- Building legacy NVIDIA 340.108 driver from source ---"
 
 # -----------------------------------------------------------------------------
-# The 340xx driver packages were removed from RPM Fusion for Fedora 41+ and
-# are considered dead upstream. The only path forward is to build the
-# official NVIDIA 340.108 installer with a community-maintained patchset
-# that makes it compatible with modern kernels.
+# The 340xx driver packages were removed from RPM Fusion for Fedora 41+.
+# We build the official NVIDIA 340.108 installer with the community
+# patchset from dkosmari/nvidia-340.108-updated.
+#
+# The RPM Fusion package `xorg-x11-drv-nvidia-libs` is NOT installed,
+# because it conflicts with `nvidia-driver-common` from NVIDIA's CUDA
+# repository (or negativo17/terra), which is already present in the base
+# image. The patched installer provides the required userspace libraries.
 # -----------------------------------------------------------------------------
 
-# 1. Install the build dependencies for the kernel module and the userspace
-#    components. dkms handles the module build and rebuilds it on kernel
-#    updates, which is the most maintainable approach.
-dnf install -y \
+# 1. Install build dependencies. `--exclude=nvidia-driver-common` is a
+#    belt-and-braces guard against any transitive pull of the conflicting
+#    package.
+dnf install -y --exclude=nvidia-driver-common \
     dkms \
     gcc \
     make \
@@ -21,25 +25,24 @@ dnf install -y \
     kernel-headers \
     libglvnd-devel \
     xorg-x11-server-devel \
-    xorg-x11-drv-nvidia-libs \
     git
 
-# 2. Clone the patch repository and build the kernel module.
+# 2. Clone the patch repository and build the kernel module via DKMS.
 WORKDIR="/tmp/nvidia-340-build"
 rm -rf "$WORKDIR"
 git clone https://github.com/dkosmari/nvidia-340.108-updated.git "$WORKDIR"
 cd "$WORKDIR"
 
-# The apply-patch.sh script downloads the official NVIDIA installer and
-# patches it. The Makefile then builds and installs the kernel module via
-# DKMS (the recommended path).
 ./apply-patch.sh
 make install
 
-# 3. Run the patched installer with --no-kernel-module to install the
-#    userspace components (OpenGL libraries, Xorg driver, nvidia-smi, etc.).
-#    --no-drm is used because the 340xx driver does not support kernel
-#    mode setting on modern kernels; Xorg will handle modesetting instead.
+# 3. Run the patched installer to install the userspace components
+#    (OpenGL libraries, Xorg driver, nvidia-smi, etc.).
+#    --no-kernel-module   : DKMS already built the module.
+#    --no-drm             : 340xx does not support KMS on modern kernels.
+#    --no-x-check         : X is not running in the build container.
+#    --no-nouveau-check   : Nouveau is blacklisted via kargs.
+#    --silent             : suppress the interactive UI.
 ./NVIDIA-Linux-x86_64-340.108.run \
     --no-kernel-module \
     --no-drm \
@@ -47,8 +50,7 @@ make install
     --no-nouveau-check \
     --silent
 
-# 4. Add kernel arguments to blacklist Nouveau so it does not claim the GPU
-#    before the NVIDIA driver loads.
+# 4. Blacklist Nouveau via bootc kargs.
 KARGS_FILE="/usr/lib/bootc/kargs.d/10-nvidia-legacy.toml"
 mkdir -p "$(dirname "$KARGS_FILE")"
 cat > "$KARGS_FILE" <<'EOF'
