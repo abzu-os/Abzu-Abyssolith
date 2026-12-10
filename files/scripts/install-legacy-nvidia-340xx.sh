@@ -11,9 +11,10 @@ echo "--- Building legacy NVIDIA 340.108 driver from source ---"
 # DKMS KEY POINT:
 # The build container shares the host kernel (e.g. 7.0.0-1020-azure), so
 # `uname -r` reports the host kernel, not the Fedora kernel shipped in the
-# image. DKMS defaults to `uname -r` and therefore tries to build against
-# a kernel whose headers do not exist in the image. We detect the Fedora
-# kernel from /lib/modules/ and pass it explicitly with `-k`.
+# image. The dkosmari Makefile's `install` target calls `dkms build` and
+# `dkms install` without `-k`, so DKMS defaults to `uname -r` and fails.
+# We intercept those two commands with a small wrapper on PATH that injects
+# `-k $FEDORA_KERNEL`, leaving the upstream Makefile untouched.
 # -----------------------------------------------------------------------------
 
 # 1. Build dependencies.
@@ -40,9 +41,6 @@ cd "$WORKDIR"
 # Preference order:
 #   a) the newest kernel whose name contains `.fc<number>.` (Fedora build)
 #   b) any kernel that is not the container host kernel from `uname -r`
-#
-# The second branch handles the rare case of a Fedora kernel built without
-# the `.fcNN.` suffix, but in practice the first branch always matches.
 HOST_KERNEL="$(uname -r)"
 FEDORA_KERNEL=""
 
@@ -55,7 +53,6 @@ for kdir in /lib/modules/*; do
     fi
 done
 
-# Fall back to the newest non-host kernel if no `.fcNN.` match was found.
 if [ -z "$FEDORA_KERNEL" ]; then
     FEDORA_KERNEL=$(ls /lib/modules/ \
         | grep -v -F "$HOST_KERNEL" \
@@ -65,7 +62,6 @@ fi
 
 if [ -z "$FEDORA_KERNEL" ]; then
     echo "ERROR: could not determine the Fedora kernel version." >&2
-    echo "  /lib/modules/ contains:" >&2
     ls -la /lib/modules/ >&2 || true
     echo "  uname -r reports (host kernel, ignored): $HOST_KERNEL" >&2
     exit 1
@@ -80,16 +76,40 @@ if [ ! -d "/lib/modules/$FEDORA_KERNEL/build" ]; then
     exit 1
 fi
 
-# 4. Register the module with DKMS and build/install it for the Fedora
-#    kernel. These commands replace the Makefile's `install` target, which
-#    invokes dkms without `-k` and therefore targets the wrong kernel.
-dkms add -m nvidia -v 340.108 2>/dev/null || true
-dkms build -m nvidia -v 340.108 -k "$FEDORA_KERNEL"
-dkms install -m nvidia -v 340.108 -k "$FEDORA_KERNEL"
+# 4. Install the kernel module via the upstream Makefile, with a dkms
+#    wrapper that forces the Fedora kernel on build/install commands.
+#
+#    `make install` is what creates /usr/src/nvidia-340.108/ and writes the
+#    dkms.conf; skipping it leaves DKMS with nothing to build. Running it
+#    through the wrapper preserves that setup step while redirecting the
+#    kernel target.
+REAL_DKMS="$(command -v dkms)"
+mkdir -p /tmp/dkms-wrapper
+cat > /tmp/dkms-wrapper/dkms <<WRAPPER
+#!/bin/bash
+case "\$1" in
+    build|install)
+        has_k=0
+        for arg in "\$@"; do
+            if [ "\$arg" = "-k" ] || [ "\$arg" = "--kernelver" ] || [[ "\$arg" == --kernelver=* ]]; then
+                has_k=1
+                break
+            fi
+        done
+        if [ "\$has_k" = "0" ]; then
+            exec "$REAL_DKMS" "\$@" -k "$FEDORA_KERNEL"
+        fi
+        ;;
+esac
+exec "$REAL_DKMS" "\$@"
+WRAPPER
+chmod +x /tmp/dkms-wrapper/dkms
+
+PATH="/tmp/dkms-wrapper:$PATH" make install
 
 # 5. Install the userspace components (OpenGL libraries, Xorg driver,
 #    nvidia-smi, etc.) with the patched installer. The kernel module was
-#    already built by DKMS in the previous step.
+#    already built and installed via DKMS in the previous step.
 ./NVIDIA-Linux-x86_64-340.108.run \
     --no-kernel-module \
     --no-drm \
@@ -106,7 +126,7 @@ EOF
 
 # 7. Clean up.
 cd /
-rm -rf "$WORKDIR"
+rm -rf "$WORKDIR" /tmp/dkms-wrapper
 
 echo "--- Legacy NVIDIA 340.108 driver installation complete ---"
 echo "NOTE: Secure Boot must be disabled for the unsigned kernel module to load."
