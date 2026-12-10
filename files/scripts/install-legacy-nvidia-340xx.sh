@@ -4,11 +4,15 @@ set -euo pipefail
 echo "--- Building legacy NVIDIA 340.108 driver (Debian + 7.3 ACPI patch) ---"
 
 # -----------------------------------------------------------------------------
-# Kernel 7.3 removed struct acpi_driver and the acpi_bus_register_driver API.
-# The Debian 340.108-29 patches do not cover this specific change, so the
-# module still fails at nv-acpi.o. The Slackware/AUR patchset includes a
-# targeted kernel-7.3.patch that stubs out nv_acpi_init/nv_acpi_uninit on
-# 7.3+ and removes the now-invalid driver registration.
+# Kernel 7.3 removed struct acpi_driver and acpi_bus_register_driver.
+# The Debian 340.108-29 patches handle screen_info and DRM changes but not
+# this ACPI change. The Slackware legacy390 patchset includes a targeted
+# kernel-7.3.patch that stubs out the ACPI driver on 7.3+.
+#
+# The patch header paths are kernel/nvidia/nv-acpi.c, which means the driver
+# source lives under a kernel/ subdirectory inside the extracted installer.
+# The script probes -p0..-p3 to find the correct strip level rather than
+# assuming one.
 # -----------------------------------------------------------------------------
 
 # 1. Build dependencies.
@@ -47,7 +51,9 @@ wget -q "${POOL}/nvidia-graphics-drivers-legacy-340xx_${DEB_VERSION}.dsc"
 wget -q "${POOL}/nvidia-graphics-drivers-legacy-340xx_${DEB_VERSION}.debian.tar.xz"
 tar -xf "nvidia-graphics-drivers-legacy-340xx_${DEB_VERSION}.debian.tar.xz"
 
-# 4. Apply every Debian patch in order (documentation-only patches skipped).
+# 4. Apply every Debian patch from WORKDIR with -p1. The Debian headers are
+#    a/NVIDIA-Linux/... and b/NVIDIA-Linux/..., so -p1 from WORKDIR resolves
+#    to NVIDIA-Linux/... which exists after the rename.
 PATCH_FAILED=""
 for patch_file in $(find debian/patches -name '*.patch' | sort); do
     patch_name="$(basename "$patch_file")"
@@ -68,17 +74,39 @@ if [ -n "$PATCH_FAILED" ]; then
     exit 1
 fi
 
-# 5. Apply the kernel 7.3 ACPI patch (Slackware source).
-#
-# The patch expects paths relative to the driver source root, i.e.
-#     kernel/nvidia/nv-acpi.c
-# Applying with -p1 from inside NVIDIA-Linux strips `kernel/` and resolves
-# to nvidia/nv-acpi.c, which is where the file lives after extraction.
-echo "  Applying kernel-7.3-acpi.patch..."
+# 5. Apply the kernel 7.3 ACPI patch, probing strip levels.
+echo "  Fetching kernel-7.3-acpi.patch..."
 SLACK_PATCH_URL="https://git.slackware.nl/slackbuilds/plain/system/nvidia-legacy390-kernel/patches/kernel-7.3.patch?h=willysr&id=5d72082cac4a922115d5ad4892a6b2fb7ffb93e2"
-wget -q -O kernel-7.3-acpi.patch "$SLACK_PATCH_URL"
-if ! ( cd "$NV_SRC" && patch -p1 --batch --forward --no-backup-if-mismatch < ../kernel-7.3-acpi.patch ); then
-    echo "ERROR: kernel-7.3-acpi.patch failed to apply. The driver cannot build against kernel 7.3 without it." >&2
+wget -q -O "$WORKDIR/kernel-7.3-acpi.patch" "$SLACK_PATCH_URL"
+
+# Verify the download is a diff, not an HTML error page.
+if ! head -1 "$WORKDIR/kernel-7.3-acpi.patch" | grep -q '^diff '; then
+    echo "ERROR: kernel-7.3-acpi.patch is not a valid diff." >&2
+    echo "  First 5 lines:" >&2
+    head -5 "$WORKDIR/kernel-7.3-acpi.patch" >&2 || true
+    exit 1
+fi
+
+# Probe -p0..-p3 to find the strip level that resolves the patch headers.
+ACPI_APPLIED=0
+for p in 0 1 2 3; do
+    if ( cd "$NV_SRC" && patch -p"$p" --batch --forward --dry-run \
+            --no-backup-if-mismatch < "$WORKDIR/kernel-7.3-acpi.patch" ) \
+            >/dev/null 2>&1; then
+        echo "  ACPI patch applies with -p$p from $NV_SRC"
+        ( cd "$NV_SRC" && patch -p"$p" --batch --forward \
+              --no-backup-if-mismatch < "$WORKDIR/kernel-7.3-acpi.patch" )
+        ACPI_APPLIED=1
+        break
+    fi
+done
+
+if [ "$ACPI_APPLIED" != "1" ]; then
+    echo "ERROR: kernel-7.3-acpi.patch did not apply at any strip level." >&2
+    echo "  nv-acpi.c locations found under $NV_SRC:" >&2
+    find "$NV_SRC" -name 'nv-acpi.c' >&2 || true
+    echo "  Patch header:" >&2
+    head -5 "$WORKDIR/kernel-7.3-acpi.patch" >&2 || true
     exit 1
 fi
 
